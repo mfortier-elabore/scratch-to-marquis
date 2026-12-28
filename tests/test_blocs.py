@@ -50,10 +50,16 @@ class CommeTurboWarp(unittest.TestCase):
     def test_canons(self):
         self.comparer(os.path.join(RACINE, "exemples", "canons", "canons.sb3"), "canons")
 
+    def test_camera(self):
+        self.comparer(os.path.join(ICI, "camera.sb3"), "camera")
+
+    def test_grimpette(self):
+        self.comparer(os.path.join(RACINE, "exemples", "grimpette", "grimpette.sb3"), "grimpette")
+
     def test_syntaxe_python_37(self):
         with tempfile.TemporaryDirectory() as d:
             for projet in (os.path.join(ICI, "temoins.sb3"), os.path.join(ICI, "marquis.sb3"),
-                           os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
+                           os.path.join(ICI, "camera.sb3"), os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
                            os.path.join(RACINE, "exemples", "casse-briques", "casse_briques.sb3")):
                 with open(traduire.Projet(projet).exporter(d), encoding="utf-8") as f:
                     ast.parse(f.read(), feature_version=(3, 7))

@@ -662,6 +662,7 @@ class Sprite:
         self._stylo = _Stylo()
         self._canaux, self._attendus, self._bulle = {}, [], None
         self._image = None       # résultat gardé de _pret()
+        self._fixe = False       # à l'écran, sans suivre la caméra
         for nom, v in vars(type(self)).items():
             if isinstance(v, Liste):
                 setattr(self, nom, Liste(v))
@@ -689,7 +690,7 @@ class Sprite:
             x, y = self._cloturer(x, y)
         self._x, self._y = x, y
         if self._stylo.baisse:
-            self.jeu._tracer(avant, (x, y), self._stylo)
+            self.jeu._tracer(avant, (x, y), self._stylo, self._fixe)
         self._change()
 
     def avancer(self, pas):
@@ -698,7 +699,7 @@ class Sprite:
 
     def aller_vers(self, but):
         """But : le nom d'un sprite, SOURIS ou AU_HASARD."""
-        p = self.jeu._ou(but)
+        p = self.jeu._ou(but, self._fixe)
         if p:
             self.aller_a(*p)
 
@@ -716,7 +717,7 @@ class Sprite:
         self.aller_a(x, y)
 
     def glisser_vers(self, secondes, but):
-        p = self.jeu._ou(but)
+        p = self.jeu._ou(but, self._fixe)
         if p:
             yield from self.glisser(secondes, *p)
 
@@ -734,7 +735,7 @@ class Sprite:
         if but == AU_HASARD:
             self.direction = arrondir(random.random() * 360) - 180
             return
-        p = self.jeu._ou(but)
+        p = self.jeu._ou(but, self._fixe)
         if p:
             self.direction = 90 - math.degrees(math.atan2(p[1] - self._y, p[0] - self._x))
 
@@ -749,7 +750,7 @@ class Sprite:
 
     def rebondir_si_bord(self):
         g, d, b, h = self._limites(serrees=True)
-        large, haut = self.jeu.largeur / 2, self.jeu.hauteur / 2
+        large, haut = self._bords()
         bords = [(max(0, large + g), "gauche"), (max(0, haut - h), "haut"),
                  (max(0, large - d), "droite"), (max(0, haut + b), "bas")]
         distance, bord = min(bords, key=lambda x: x[0])
@@ -770,6 +771,18 @@ class Sprite:
         self.aller_a(self._x + max(0, -large - g) + min(0, large - d),
                      self._y + min(0, haut - h) + max(0, -haut - b))
 
+    def _bords(self):
+        """Jusqu'où va la scène, ou le monde si la caméra en a un plus grand."""
+        monde = None if self._fixe else self.jeu._camera.taille_monde
+        l, h = monde or (self.jeu.largeur, self.jeu.hauteur)
+        return l / 2, h / 2
+
+    def _ici(self):
+        """La position dans le monde, au pixel entier comme Scratch."""
+        x, y = arrondir(self._x), arrondir(self._y)
+        c = self.jeu._camera
+        return (x + c.x, y + c.y) if self._fixe else (x, y)
+
     def _limites(self, serrees=False):
         """(gauche, droite, bas, haut) du sprite dans la scène."""
         g, d, b, h = self.costumes[self._costume].bornes(self._taille, *self._orientation(), serrees)
@@ -777,9 +790,9 @@ class Sprite:
         return x + g, x + d, y + b, y + h
 
     def _haut_du_corps(self):
-        """(gauche, droite, bas) de la tranche du haut : la bulle s'y accroche."""
+        """(gauche, droite, bas) à l'écran de la tranche du haut : la bulle s'y accroche."""
         g, d, b = self.costumes[self._costume].tranche_du_haut(self._taille, *self._orientation())
-        x, y = arrondir(self._x), arrondir(self._y)
+        x, y = self.jeu._camera.a_l_ecran(self)
         return x + g, x + d, y + b
 
     def _cloturer(self, x, y):
@@ -787,7 +800,8 @@ class Sprite:
         ici_x, ici_y = arrondir(self._x), arrondir(self._y)
         g, d, b, h = self._limites()
         marge = min(15, math.floor(min(d - g, h - b) / 2))
-        sx, sy = self.jeu.largeur / 2 - marge, self.jeu.hauteur / 2 - marge
+        large, haut = self._bords()
+        sx, sy = large - marge, haut - marge
         dx, dy = x - ici_x, y - ici_y
         if d + dx < -sx:
             x = math.ceil(ici_x - (sx + d))
@@ -940,18 +954,20 @@ class Sprite:
     def _couleurs(self):
         """(image, x, y) des couleurs que les autres touchent, y vers le bas."""
         image, x, y = self.costumes[self._costume].couleurs(*self._allure())
-        return image, arrondir(self._x) + x, y - arrondir(self._y)
+        ici = self._ici()
+        return image, ici[0] + x, y - ici[1]
 
     def _rect(self):
         image, cx, cy, _ = self._pret()
-        return image.get_rect(topleft=(
-            math.ceil(self.jeu.largeur / 2 + arrondir(self._x) - cx - 0.5),
-            math.floor(self.jeu.hauteur / 2 - arrondir(self._y) - cy + 0.5)))
+        x, y = self.jeu._camera.a_l_ecran(self)
+        return image.get_rect(topleft=(math.ceil(self.jeu.largeur / 2 + x - cx - 0.5),
+                                       math.floor(self.jeu.hauteur / 2 - y - cy + 0.5)))
 
     def _zone(self):
         """(forme, x, y) pour les collisions, y vers le bas."""
         masque, x0, y0 = self._pret()[3]
-        return masque, arrondir(self._x) + x0, y0 - arrondir(self._y)
+        ici = self._ici()
+        return masque, ici[0] + x0, y0 - ici[1]
 
     # --- bulles
     def dire(self, message, pensee=False):
@@ -988,10 +1004,10 @@ class Sprite:
         """Est-ce que je touche ce sprite, SOURIS ou BORD ?"""
         if but == BORD:
             g, d, b, h = self._limites(serrees=True)
-            large, haut = self.jeu.largeur / 2, self.jeu.hauteur / 2
+            large, haut = self._bords()
             return g < -large or d > large or h > haut or b < -haut
         if but == SOURIS:
-            return self._touche_point(self.jeu.souris_x, self.jeu.souris_y)
+            return self._touche_point(*self.jeu._souris_monde())
         if not self._visible:
             return False
         # Rectangles d'abord, pixels ensuite.
@@ -1008,6 +1024,7 @@ class Sprite:
         return False
 
     def _touche_point(self, px, py):
+        """Un point du monde."""
         masque, x, y = self._zone()
         p = px - x, -py - y
         return 0 <= p[0] < masque.get_size()[0] and 0 <= p[1] < masque.get_size()[1] and bool(masque.get_at(p))
@@ -1017,7 +1034,7 @@ class Sprite:
         `la_mienne`, seule cette couleur-là du sprite compte."""
         masque, x, y = self._zone()
         ici = pygame.Rect((x, y), masque.get_size())
-        zone = ici.clip((-(self.jeu.largeur // 2), -(self.jeu.hauteur // 2), self.jeu.largeur + 1, self.jeu.hauteur + 1))
+        zone = ici.clip(self.jeu._camera.zone_visible())
         if not zone.w or not zone.h:
             return False
         if la_mienne is not None:
@@ -1028,7 +1045,7 @@ class Sprite:
         return bool(masque.overlap(dessous, (zone.x - x, zone.y - y)))
 
     def distance(self, but):
-        p = self.jeu._ou(but)
+        p = self.jeu._ou(but, self._fixe)
         return math.hypot(self._x - p[0], self._y - p[1]) if p else 10000
 
     # --- clones et scripts
@@ -1142,7 +1159,7 @@ class Sprite:
     # --- stylo
     def stylo_bas(self):
         self._stylo.baisse = True
-        self.jeu._tracer((self._x, self._y), (self._x, self._y), self._stylo)
+        self.jeu._tracer((self._x, self._y), (self._x, self._y), self._stylo, self._fixe)
 
     def stylo_haut(self): self._stylo.baisse = False
 
@@ -1181,6 +1198,10 @@ def _masque_couleur(image, couleur, pas=8, pas_bleu=16):
 
 class Scene(Sprite):
     """L'arrière-plan. Ses costumes sont les fonds."""
+
+    def __init__(self, jeu):
+        super().__init__(jeu)
+        self._fixe = True  # l'arrière-plan ne défile pas
 
     def aller_a(self, x, y): pass
 
@@ -1415,6 +1436,69 @@ def _boutons(appareil):
 
 
 # --------------------------------------------------------------------------- jeu
+class Camera:
+    """La partie du monde qu'on voit. (x, y) est le point au centre de l'écran.
+    L'arrière-plan, le stylo et les sprites fixés restent en place à l'écran."""
+
+    def __init__(self, jeu):
+        self._jeu = jeu
+        self._recommencer()
+
+    def _recommencer(self):
+        self.x = self.y = 0
+        self.taille_monde = self._suivi = None
+        for s in self._jeu.sprites[1:]:
+            s._fixe = False
+
+    def monde(self, largeur, hauteur):
+        """Agrandit la scène : les bords sont ceux du monde, centré sur (0, 0),
+        et la caméra n'en sort pas."""
+        self.taille_monde = max(largeur, self._jeu.largeur), max(hauteur, self._jeu.hauteur)
+        self._aller(self.x, self.y)
+
+    def placer(self, x, y):
+        """Montre cet endroit, et ne suit plus personne."""
+        self._suivi = None
+        self._aller(x, y)
+
+    def suivre(self, sprite):
+        """Garde ce sprite au centre de l'écran, à chaque image."""
+        self._suivi = sprite
+
+    def fixer(self, sprite, oui=True):
+        """Un sprite fixé garde sa place à l'écran : score, vies, viseur."""
+        if not isinstance(sprite, Scene):
+            sprite._fixe = oui
+            sprite._change()
+
+    def _aller(self, x, y):
+        if self.taille_monde:
+            l, h = [(m - e) / 2 for m, e in zip(self.taille_monde, (self._jeu.largeur, self._jeu.hauteur))]
+            x, y = min(max(x, -l), l), min(max(y, -h), h)
+        x, y = arrondir(x), arrondir(y)
+        if (x, y) != (self.x, self.y):
+            self.x, self.y = x, y
+            self._jeu.a_redessiner = True
+
+    def _avancer(self):
+        """Après les scripts de chaque image."""
+        if self._suivi:
+            if self._suivi in self._jeu.sprites:
+                self._aller(self._suivi._x, self._suivi._y)
+            else:
+                self._suivi = None
+
+    def a_l_ecran(self, sprite):
+        x, y = arrondir(sprite._x), arrondir(sprite._y)
+        return (x, y) if sprite._fixe else (x - self.x, y - self.y)
+
+    def zone_visible(self):
+        """Où chercher une couleur, y vers le bas : tout le monde, ou l'écran."""
+        l, h = self.taille_monde or (self._jeu.largeur, self._jeu.hauteur)
+        x, y = (0, 0) if self.taille_monde else (self.x, self.y)
+        return int(x - l // 2), int(-y - h // 2), int(l + 1), int(h + 1)
+
+
 class Jeu:
     """Le jeu : ses variables globales, ses sprites et sa boucle."""
 
@@ -1437,6 +1521,7 @@ class Jeu:
         self._depasses, self._arrete = set(), False
         self._encre = self._decor = None
         self._conservees, self._sauve, self._fichier_sauve = [], None, None
+        self.camera = self._camera = Camera(self)
 
     # --- ce que les scripts utilisent
     def envoyer(self, message):
@@ -1464,10 +1549,18 @@ class Jeu:
         return Manette(self._appareils[numero - 1:numero])
 
     @property
-    def souris_x(self): return self._souris[0]
+    def souris_x(self): return self._souris_pour_le_script()[0]
 
     @property
-    def souris_y(self): return self._souris[1]
+    def souris_y(self): return self._souris_pour_le_script()[1]
+
+    def _souris_monde(self):
+        return self._souris[0] + self._camera.x, self._souris[1] + self._camera.y
+
+    def _souris_pour_le_script(self):
+        """Dans le monde; pour un sprite fixé, à l'écran, comme sa position."""
+        fixe = self._fil_actif and self._fil_actif.sprite._fixe and not isinstance(self._fil_actif.sprite, Scene)
+        return self._souris if fixe else self._souris_monde()
 
     @property
     def souris_enfoncee(self): return self._clic or "clic" in self._tenues
@@ -1558,6 +1651,7 @@ class Jeu:
         self.remettre_chrono()
         for s in self.sprites:
             s.vx, s.vy, s._animation = 0, 0, None
+        self._camera._recommencer()
         self._demarrer("drapeau", None)
 
     def tout_arreter(self):
@@ -1579,10 +1673,10 @@ class Jeu:
             self._fil_actif.fini = True
         self._fils = []
 
-    def _ou(self, but):
+    def _ou(self, but, a_l_ecran=False):
         """Position d'un sprite, de la souris ou d'un point au hasard."""
         if but == SOURIS:
-            return self._souris
+            return self._souris if a_l_ecran else self._souris_monde()
         if but == AU_HASARD:
             return (arrondir(self.largeur * (random.random() - 0.5)),
                     arrondir(self.hauteur * (random.random() - 0.5)))
@@ -1623,10 +1717,12 @@ class Jeu:
         dessiner(decor)
         self.a_redessiner = True
 
-    def _tracer(self, a, b, stylo):
+    def _tracer(self, a, b, stylo, a_l_ecran=False):
         c, d = stylo.couleur(), stylo.taille
         if not c[3]:
             return
+        if not a_l_ecran:
+            a, b = [(x - self._camera.x, y - self._camera.y) for x, y in (a, b)]
         # Un trait de 1 ou 3 pixels tombe pile sur les pixels.
         o = 0.5 if d in (1, 3) else 0
         (x1, y1), (x2, y2) = [(self.largeur / 2 + x + o, self.hauteur / 2 - y - o) for x, y in (a, b)]
@@ -1660,7 +1756,7 @@ class Jeu:
                 if zone.colliderect((x, y), image.get_size()):
                     s.blit(image, (x - zone.x, y - zone.y))
             if sprite is self.sprites[0] and self._encre:
-                s.blit(self._encre, (-(self.largeur // 2) - zone.x, -(self.hauteur // 2) - zone.y))
+                s.blit(self._encre, (self._camera.x - self.largeur // 2 - zone.x, -self._camera.y - self.hauteur // 2 - zone.y))
         return s
 
     # --- sons
@@ -1734,6 +1830,7 @@ class Jeu:
                     actifs = True
                 i += 1
             self._fils = [f for f in self._fils if not f.fini]
+        self._camera._avancer()
 
     # --- boucle
     def preparer(self, classes, dossier):
@@ -1844,15 +1941,17 @@ class Jeu:
                         arrondir(self.hauteur / 2 - min(max(e.pos[1], 0), self.hauteur)))
         if self._glisse:
             sprite, dx, dy, _ = self._glisse
-            sprite._x, sprite._y = self._souris[0] + dx, self._souris[1] + dy
+            x, y = self._ou(SOURIS, sprite._fixe)
+            sprite._x, sprite._y = x + dx, y + dy
             self._glisse[3] = self._glisse[3] or e.type == pygame.MOUSEMOTION
             sprite._change()
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             self._clic = True
             cible = next((s for s in self.sprites[:0:-1] if s._visible and s._effets.get("fantôme", 0) < 100
-                          and s._touche_point(*self._souris)), self.sprites[0])
+                          and s._touche_point(*self._souris_monde())), self.sprites[0])
             if cible.glissable:
-                self._glisse = [cible, cible._x - self._souris[0], cible._y - self._souris[1], False]
+                x, y = self._ou(SOURIS, cible._fixe)
+                self._glisse = [cible, cible._x - x, cible._y - y, False]
             else:
                 self._demarrer("clic", None, cible)
         elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:

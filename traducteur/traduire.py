@@ -405,6 +405,7 @@ VALEURS = {
     "sensing_coloristouchingcolor": ("self.touche_couleur({COLOR2!v}, la_mienne={COLOR!v})", "booleen"),
     "operator_round": ("arrondir({NUM})", "nombre"), "operator_length": ("len({STRING!t})", "nombre"),
     "operator_letter_of": ("lettre({LETTER}, {STRING!v})", "texte"),
+    "marquis_cameraX": ("jeu.camera.x", "nombre"), "marquis_cameraY": ("jeu.camera.y", "nombre"),
     "marquis_vitesseX": ("self.vx", "nombre"), "marquis_vitesseY": ("self.vy", "nombre"),
     "marquis_appuie": ("jeu.joueur({J!n}).appuie({B!c})", "booleen"),
     "operator_contains": ("contient({STRING1!v}, {STRING2!v})", "booleen"),
@@ -423,6 +424,8 @@ ACTIONS = {
     "pen_clear": "jeu.effacer_tout()", "pen_stamp": "self.tamponner()", "pen_penDown": "self.stylo_bas()",
     "pen_penUp": "self.stylo_haut()", "pen_setPenColorToColor": "self.couleur_stylo({COLOR!v})",
     "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
+    "marquis_monde": "jeu.camera.monde({L}, {H})", "marquis_placerCamera": "jeu.camera.placer({X}, {Y})",
+    "marquis_suivre": "jeu.camera.suivre(self)",
     "marquis_mettreVitesse": "self.vx, self.vy = {X}, {Y}",
     "marquis_propulser": "self.propulser({V}, {D})", "marquis_bouger": "self.bouger()",
     "marquis_rebondir": "self.rebondir({COTE!c}, {P})", "marquis_animer": "self.animer({NOM!t}, {IPS})",
@@ -878,6 +881,8 @@ class Cible:
             return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
         if op == "sound_playuntildone":
             return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
+        if op == "marquis_fixer":
+            return ["jeu.camera.fixer(self%s)" % ("" if b["fields"]["OU"][0] == "à l'écran" else ", False")]
         if op == "marquis_python":
             return self._python(b)
         if op == "sensing_setdragmode":

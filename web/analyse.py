@@ -83,6 +83,13 @@ AIDE = {
         ("while True:\n    ${1:self.x += 1}\n    yield", "répéter indéfiniment"),
         ("for i in range(${1:10}):\n    ${2:self.x += 1}\n    yield", "répéter tant de fois"),
     ],
+    "Caméra": [
+        ("jeu.camera.monde(${1:1600}, ${2:360})", "agrandit la scène; la caméra n'en sort pas"),
+        ("jeu.camera.suivre(self)", "garde ce sprite au centre de l'écran"),
+        ("jeu.camera.placer(${1:0}, ${2:0})", "montre cet endroit"),
+        ("jeu.camera.fixer(self)", "ce sprite reste à sa place à l'écran : score, vies"),
+        ("jeu.camera.x", "le point du monde au centre de l'écran"),
+    ],
     "Clones et sons": [
         ("self.creer_clone()", "crée une copie de ce sprite"),
         ("self.supprimer_ce_clone()", "retire ce clone"),

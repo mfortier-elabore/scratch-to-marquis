@@ -49,8 +49,15 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 | animer marche une fois | `yield from self.animer_une_fois("marche", 10)` |
 | joueur 1 appuie sur A ? | `jeu.joueur(1).appuie("A")` |
 
+| agrandir le monde à 1600 par 360 | `jeu.camera.monde(1600, 360)` |
+| la caméra suit ce sprite | `jeu.camera.suivre(self)` |
+| placer la caméra à x: 0 y: 0 | `jeu.camera.placer(0, 0)` |
+| attacher ce sprite à l'écran | `jeu.camera.fixer(self)` |
+| x de la caméra | `jeu.camera.x` |
+
 - La vitesse est en pas par image. Un clone part avec la vitesse de son original.
 - L'animation « marche » prend les costumes nommés « marche 1 », « marche 2 », et ainsi de suite.
+- Avec la caméra, les positions sont celles du monde, y compris la souris, et « toucher le bord » parle du bord du monde. L'arrière-plan et le stylo restent à l'écran, comme les sprites attachés à l'écran (score, vies). Le drapeau vert remet la caméra à zéro. Exemple : `exemples/grimpette/grimpette.sb3`.
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
