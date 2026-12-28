@@ -56,13 +56,86 @@ class CommeTurboWarp(unittest.TestCase):
     def test_grimpette(self):
         self.comparer(os.path.join(RACINE, "exemples", "grimpette", "grimpette.sb3"), "grimpette")
 
+    def test_musique(self):
+        """Les notes arrivent au même moment, à deux images près."""
+        images, scenario = reference("musique")
+        voulu = images[-1][1]["Stage/notes"]
+        obtenu = comparer.jouer(os.path.join(ICI, "musique.sb3"), scenario)[-1][1]["Stage/notes"]
+        self.assertEqual(len(obtenu), len(voulu))
+        for a, b in zip(sorted(map(float, obtenu)), sorted(map(float, voulu))):
+            self.assertAlmostEqual(a, b, delta=0.07)
+
     def test_syntaxe_python_37(self):
         with tempfile.TemporaryDirectory() as d:
             for projet in (os.path.join(ICI, "temoins.sb3"), os.path.join(ICI, "marquis.sb3"),
-                           os.path.join(ICI, "camera.sb3"), os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
+                           os.path.join(ICI, "camera.sb3"), os.path.join(ICI, "musique.sb3"),
+                           os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
                            os.path.join(RACINE, "exemples", "casse-briques", "casse_briques.sb3")):
                 with open(traduire.Projet(projet).exporter(d), encoding="utf-8") as f:
                     ast.parse(f.read(), feature_version=(3, 7))
+
+
+class Musique(unittest.TestCase):
+    """Les vrais sons de musique.zip et un faux piano."""
+
+    def setUp(self):
+        pygame.mixer.init(44100, -16, 2, 512)
+        self.jeu = marquis.Jeu("essai")
+        self.sprite = marquis.Sprite.__new__(marquis.Sprite)
+        self.sprite._instrument, self.sprite._volume = 1, 80
+
+    def tearDown(self): pygame.mixer.quit()
+
+    def frequence(self, son, taux=44100):
+        """Compte les passages par zéro du début de la note."""
+        voie = memoryview(son.get_raw()).cast("h")[::2].tolist()[taux // 10:taux // 10 + taux // 5]
+        sommet = max(voie) / 3
+        n, haut = 0, False
+        for v in voie:
+            if not haut and v > sommet:
+                n, haut = n + 1, True
+            elif haut and v < -sommet:
+                haut = False
+        return n * 5
+
+    def test_hauteur_des_notes(self):
+        m = self.jeu._musique
+        for rapide in (marquis.audioop, None):
+            marquis.audioop, garde = rapide, marquis.audioop
+            m._notes.clear()
+            try:
+                for note in (62, 65, 72):  # la flûte, au-dessus de son do
+                    self.assertAlmostEqual(self.frequence(m._a_la_hauteur(13, (60,), note, 1)),
+                                           440 * 2 ** ((note - 69) / 12), delta=8)
+            finally:
+                marquis.audioop = garde
+
+    def test_tous_les_instruments(self):
+        m = self.jeu._musique
+        for i, (_, notes) in enumerate(marquis.INSTRUMENTS):
+            for n in notes:
+                self.assertIsNotNone(m._enregistre("%d-%d" % (i + 1, n)))
+        for i in range(18):
+            self.assertIsNotNone(m._enregistre("t-%d" % (i + 1)))
+
+    def test_message_midi_en_morceaux(self):
+        recus, reste = [], [0, []]
+        for bout in (b"\x40\x90\x3c", b"\x64\xf8\x40", b"\x7f\x3c\x00\xc0\x05\x80\x40\x00"):
+            recus += marquis.Piano._decoder(reste, bout)
+        self.assertEqual(recus, [(0x90, 60, 100), (0x90, 64, 127), (0x90, 60, 0), (0xC0, 5, 0), (0x80, 64, 0)])
+
+    def test_accord(self):
+        jeu, p, vus = self.jeu, self.jeu.piano, []
+        messages = [(0x90, 60, 127), (0x90, 64, 64), (0x80, 60, 0)]
+        p._ouvert, p._recevoir = True, lambda: [messages.pop(0) for _ in messages[:]]
+        jeu._demarrer = lambda genre, valeur: vus.append((genre, p.note, p.force))
+        jeu.piano.jouer_avec(self.sprite)
+        for _ in range(3):
+            p._avancer()
+        self.assertEqual(vus, [("piano", 60, 100), ("piano", 64, 50)])
+        self.assertTrue(p.enfoncee(64))
+        self.assertFalse(p.enfoncee(60))
+        self.assertEqual([n[2] for n in jeu._musique._en_cours], [0, marquis.math.inf])
 
 
 class Manettes(unittest.TestCase):

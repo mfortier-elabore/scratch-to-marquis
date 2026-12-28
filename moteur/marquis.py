@@ -16,15 +16,24 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 import traceback
+import warnings
+import zipfile
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
+try:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        import audioop  # plus rapide, mais retiré de Python 3.13
+except ImportError:
+    audioop = None
 
 __all__ = ["Jeu", "Sprite", "Scene", "Costume", "Liste", "Afficheur",
            "quand_drapeau", "quand_recoit", "quand_touche", "quand_clique", "quand_clone",
-           "quand_fond", "quand_chrono", "attendre", "IMAGE_SUIVANTE", "SOURIS", "BORD", "AU_HASARD",
+           "quand_fond", "quand_chrono", "quand_piano", "attendre", "IMAGE_SUIVANTE", "SOURIS", "BORD", "AU_HASARD",
            "nombre", "texte", "vrai", "plus_grand", "plus_petit", "egal", "lettre", "contient",
            "diviser", "modulo", "arrondir", "plancher", "plafond", "racine", "sinus", "cosinus",
            "tangente", "arcsinus", "arccosinus", "arctangente", "ln", "log10", "exponentielle",
@@ -272,6 +281,7 @@ def quand_chrono(secondes):
 quand_drapeau = _declencheur("drapeau")  # démarre avec le jeu
 quand_clique = _declencheur("clic")      # démarre quand on clique le sprite
 quand_clone = _declencheur("clone")      # démarre dans chaque nouveau clone
+quand_piano = _declencheur("piano")      # démarre à chaque note jouée au piano MIDI
 
 
 class attendre:
@@ -279,6 +289,10 @@ class attendre:
 
     def __init__(self, secondes):
         self.secondes = max(0, secondes)
+
+
+class _Tenir(attendre):
+    """Le temps d'une note. Comme dans Scratch, l'écran n'a pas à être redessiné."""
 
 
 class _ImageSuivante:
@@ -297,7 +311,7 @@ class _Fil:
 
     def __init__(self, sprite, methode):
         self.sprite, self.methode = sprite, methode
-        self.reveil = None
+        self.reveil = self.fin_note = None
         self.fini = False
         # Un script sans `yield` est une méthode ordinaire, lancée à son tour.
         self.etapes = None
@@ -325,7 +339,7 @@ class _Fil:
             return False
         if isinstance(pause, attendre):
             self.reveil = maintenant + pause.secondes
-            jeu.a_redessiner = True
+            jeu.a_redessiner = jeu.a_redessiner or not isinstance(pause, _Tenir)
             return False
         return True
 
@@ -654,6 +668,7 @@ class Sprite:
         self._direction = d.get("direction", 90)
         self._style = d.get("style_rotation", "libre")
         self._costume = d.get("costume", 1) - 1
+        self._instrument = 1
         self._volume, self._effets_son = d.get("volume", 100), {"hauteur": 0, "gauche-droite": 0}
         self.glissable = d.get("glissable", False)
         self.vx = self.vy = 0    # vitesse, en pixels par image
@@ -1126,6 +1141,36 @@ class Sprite:
         while joue and joue[0].get_busy() and joue[0].get_sound() is joue[1]:
             yield IMAGE_SUIVANTE
 
+    # --- musique
+    @property
+    def instrument(self):
+        """De 1 (piano) à 21, comme dans les blocs Musique de Scratch."""
+        return self._instrument
+
+    @instrument.setter
+    def instrument(self, v): self._instrument = (arrondir(nombre(v)) - 1) % len(INSTRUMENTS) + 1
+
+    def note(self, note, temps):
+        """Joue une note (60 = do) pendant ce nombre de temps. À appeler avec `yield from`."""
+        note, temps = min(max(nombre(note), 0), 130), min(max(nombre(temps), 0), 100)
+        if temps:
+            self.jeu._musique.note(self, note, temps * 60 / self.jeu.tempo)
+            yield from self.silence(temps)
+
+    def tambour(self, numero, temps):
+        """Frappe un tambour, de 1 à 18, puis attend. À appeler avec `yield from`."""
+        self.jeu._musique.tambour(self, (arrondir(nombre(numero)) - 1) % 18 + 1)
+        yield from self.silence(temps)
+
+    def silence(self, temps):
+        """Attend ce nombre de temps. À appeler avec `yield from`."""
+        fil, maintenant = self.jeu._fil_actif, self.jeu.horloge()
+        # Le script se réveille toujours un peu après la fin de la note : la
+        # suivante est raccourcie d'autant, pour que la musique ne traîne pas.
+        debut = maintenant if fil.fin_note is None or maintenant - fil.fin_note > 0.1 else fil.fin_note
+        fil.fin_note = debut + min(max(nombre(temps), 0), 100) * 60 / self.jeu.tempo
+        yield _Tenir(fil.fin_note - maintenant) if fil.fin_note > maintenant else None
+
     def _gauche_droite(self):
         p = (self._effets_son["gauche-droite"] + 100) / 400 * math.pi
         v = self._volume / 100 * math.sqrt(2)
@@ -1499,6 +1544,249 @@ class Camera:
         return int(x - l // 2), int(-y - h // 2), int(l + 1), int(h + 1)
 
 
+# Pour chaque instrument : combien de secondes le son met à s'éteindre après la
+# note, et les notes enregistrées. Les autres notes sont calculées.
+INSTRUMENTS = [
+    (0.5, (24, 36, 48, 60, 72, 84, 96, 108)), (0.5, (60,)), (0.5, (60,)), (0.5, (60,)), (0.5, (60,)),
+    (0.25, (36, 48)), (0.25, (60,)), (0.1, (36, 48, 60)), (0.01, (36, 48, 60)), (0.01, (48, 60)),
+    (0.01, (36, 60, 84)), (0.01, (60, 72)), (0.01, (60, 72)), (0.01, (36, 48, 60)), (0.25, (48, 60, 72)),
+    (0.5, (60, 72)), (0.25, (60,)), (0.5, (60,)), (0.01, (60,)), (0.1, (60,)), (0.25, (60,))]
+
+
+class _Musique:
+    """Joue les notes et les tambours de Scratch, rangés dans musique.zip."""
+
+    def __init__(self, jeu):
+        self.jeu, self._zip, self._enregistres, self._notes, self._en_cours = jeu, None, {}, {}, []
+
+    def _enregistre(self, nom):
+        if nom not in self._enregistres:
+            son = None
+            try:
+                if self._zip is None:
+                    self._zip = zipfile.ZipFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "musique.zip"))
+                # Dans un navigateur, pygame ne lit un son que dans un fichier.
+                with tempfile.TemporaryDirectory() as d:
+                    son = pygame.mixer.Sound(self._zip.extract(nom + ".ogg", d))
+            except (OSError, KeyError, pygame.error) as e:
+                print("musique : %s ne se joue pas (%s)" % (nom, e))
+            self._enregistres[nom] = son
+        return self._enregistres[nom]
+
+    def _jouer(self, sprite, son, fin=math.inf, chute=0, force=1):
+        if len(self._en_cours) > 30:
+            return None
+        canal = son and son.play()
+        if canal:
+            canal.set_volume(sprite._volume / 100 * force)
+            self._en_cours.append([canal, son, fin, chute])
+        return canal
+
+    def tambour(self, sprite, numero):
+        if pygame.mixer.get_init():
+            self._jouer(sprite, self._enregistre("t-%d" % numero))
+
+    def note(self, sprite, note, duree=None, force=1):
+        """Sans durée, la note sonne jusqu'à `relacher`."""
+        if not pygame.mixer.get_init():
+            return None
+        chute, notes = INSTRUMENTS[sprite._instrument - 1]
+        fin = math.inf if duree is None else self.jeu.horloge() + duree
+        son = self._a_la_hauteur(sprite._instrument, notes, note, 60 if duree is None else duree + chute)
+        return self._jouer(sprite, son, fin, chute, force)
+
+    def relacher(self, canal):
+        for n in self._en_cours:
+            if n[0] is canal:
+                n[2] = 0
+
+    def _a_la_hauteur(self, instrument, notes, note, duree):
+        """La note demandée, calculée une fois à partir de l'enregistrement juste en dessous."""
+        proche = max((n for n in notes if n <= note), default=notes[0])
+        source = self._enregistre("%d-%d" % (instrument, proche))
+        if source is None or note == proche:
+            return source
+        son, assez = self._notes.get((instrument, note), (None, 0))
+        if assez < duree:
+            taux, genre, canaux = pygame.mixer.get_init()
+            octets, vitesse = abs(genre) // 8, 2 ** ((note - proche) / 12)
+            assez = math.ceil(duree * 2) / 2
+            trame = octets * canaux
+            brut = source.get_raw()[:int(assez * vitesse * taux + 2) * trame]
+            if audioop and genre == -16:
+                brut = audioop.ratecv(brut, 2, canaux, round(taux * vitesse), taux, None)[0]
+            else:
+                voie = memoryview(brut).cast({8: "B", -8: "b", 16: "H", -16: "h", 32: "f"}[genre])[::canaux].tolist()
+                pas = [i * vitesse for i in range(int((len(voie) - 1) / vitesse))]
+                entre = array.array("f" if genre == 32 else "h" if octets == 2 else "b")
+                valeurs = [voie[int(p)] + (voie[int(p) + 1] - voie[int(p)]) * (p % 1) for p in pas]
+                entre.extend(valeurs if genre == 32 else map(int, valeurs))
+                tout = array.array(entre.typecode, bytes(len(entre) * trame))
+                for c in range(canaux):
+                    tout[c::canaux] = entre
+                brut = tout.tobytes()
+            son = pygame.mixer.Sound(buffer=brut)
+            self._notes[instrument, note] = son, assez
+        return son
+
+    def avancer(self):
+        """Laisse mourir les notes finies."""
+        if not self._en_cours:
+            return
+        maintenant, reste = self.jeu.horloge(), []
+        for n in self._en_cours:
+            canal, son, fin, chute = n
+            if canal.get_sound() is not son:
+                continue  # terminé, ou remplacé par un autre son
+            if maintenant >= fin:
+                canal.fadeout(int(chute * 1000))
+                n[2] = math.inf
+            reste.append(n)
+        self._en_cours = reste
+
+
+class Piano:
+    """Un piano MIDI branché en USB : ce qu'on y joue, et ce qu'il fait entendre."""
+
+    def __init__(self, jeu):
+        self._jeu, self._ouvert, self._essai = jeu, False, 0
+        self._note = self._force = 0
+        self._enfoncees, self._attente, self._sprite = {}, [], None
+        self._entrees, self._restes = {}, {}
+
+    # --- ce que les scripts utilisent
+    @property
+    def note(self):
+        """La dernière note jouée. 60 est le do du milieu."""
+        self._ouvrir()
+        return self._note
+
+    @property
+    def force(self):
+        """La force de la dernière note, de 1 à 100."""
+        self._ouvrir()
+        return self._force
+
+    @property
+    def branche(self):
+        self._ouvrir()
+        return bool(self._entrees)
+
+    def enfoncee(self, note):
+        """Est-ce que cette touche du piano est enfoncée ?"""
+        self._ouvrir()
+        return arrondir(nombre(note)) in self._enfoncees
+
+    def jouer_avec(self, sprite):
+        """Fait entendre le piano avec l'instrument et le volume de ce sprite."""
+        self._ouvrir()
+        self._sprite = sprite
+
+    # --- branchement : un fichier sous Linux, le navigateur, ou pygame.midi
+    def _ouvrir(self):
+        if self._ouvert:
+            return
+        self._ouvert = True
+        if sys.platform == "emscripten":
+            import js
+            js.brancherPiano()
+        elif not sys.platform.startswith("linux"):
+            try:
+                import pygame.midi
+                pygame.midi.init()
+                for i in range(pygame.midi.get_count()):
+                    if pygame.midi.get_device_info(i)[2]:
+                        self._entrees[i] = pygame.midi.Input(i)
+            except Exception as e:  # sans pilote MIDI, le jeu continue sans piano
+                print("piano : %s" % e)
+
+    def _recevoir(self):
+        """Les messages arrivés : (état, note, force)."""
+        if sys.platform == "emscripten":
+            import js
+            if js.pianoBranche:
+                self._entrees = {0: None}
+            else:
+                self._entrees = {}
+            while js.notesDuPiano.length:
+                m = int(js.notesDuPiano.shift())
+                yield m >> 16, m >> 8 & 255, m & 255
+        elif sys.platform.startswith("linux"):
+            yield from self._lire_linux()
+        else:
+            for entree in self._entrees.values():
+                while entree.poll():
+                    for (etat, a, b, _), _ in entree.read(16):
+                        yield etat, a, b
+
+    def _lire_linux(self):
+        maintenant = time.perf_counter()
+        if maintenant >= self._essai:  # le piano peut être branché pendant le jeu
+            self._essai = maintenant + 3
+            try:
+                noms = [n for n in os.listdir("/dev/snd") if n.startswith("midi")]
+            except OSError:
+                noms = []
+            for nom in noms:
+                if nom not in self._entrees:
+                    try:
+                        self._entrees[nom] = os.open("/dev/snd/" + nom, os.O_RDONLY | os.O_NONBLOCK)
+                    except OSError:
+                        continue
+                    self._restes[nom] = [0, []]
+        for nom, entree in list(self._entrees.items()):
+            try:
+                octets = os.read(entree, 512)
+            except BlockingIOError:
+                continue
+            except OSError:  # débranché
+                os.close(entree)
+                del self._entrees[nom]
+                self._enfoncees.clear()
+                continue
+            yield from self._decoder(self._restes[nom], octets)
+
+    @staticmethod
+    def _decoder(reste, octets):
+        """Un message MIDI peut arriver en morceaux, et son premier octet est
+        sous-entendu quand il est le même que le précédent."""
+        for o in octets:
+            if o >= 0xF8:
+                continue  # horloge
+            if o & 0x80:
+                reste[:] = [o, []]
+            elif reste[0] and reste[0] < 0xF0:
+                reste[1].append(o)
+                if len(reste[1]) == (1 if reste[0] >> 4 in (0xC, 0xD) else 2):
+                    yield (reste[0],) + tuple((reste[1] + [0])[:2])
+                    reste[1] = []
+
+    def _avancer(self):
+        """Une fois par image. Le son part tout de suite; les scripts voient
+        une note par image, pour qu'un accord ne perde rien."""
+        if not self._ouvert:
+            return
+        for etat, note, force in self._recevoir():
+            if etat >> 4 == 9 and force:
+                self._relacher(note)
+                self._attente.append((note, max(1, round(force / 1.27))))
+                son = self._sprite and self._jeu._musique.note(self._sprite, note, force=force / 127)
+                self._enfoncees[note] = son
+            elif etat >> 4 in (8, 9):
+                self._relacher(note)
+        if self._attente:
+            self._note, self._force = self._attente.pop(0)
+            self._jeu._demarrer("piano", None)
+
+    def _relacher(self, note):
+        canal = self._enfoncees.pop(note, None)
+        if canal:
+            self._jeu._musique.relacher(canal)
+
+    def _recommencer(self):
+        self._sprite, self._attente = None, []
+
+
 class Jeu:
     """Le jeu : ses variables globales, ses sprites et sa boucle."""
 
@@ -1522,6 +1810,8 @@ class Jeu:
         self._encre = self._decor = None
         self._conservees, self._sauve, self._fichier_sauve = [], None, None
         self.camera = self._camera = Camera(self)
+        self._musique, self._tempo = _Musique(self), 60
+        self.piano = self._piano = Piano(self)
 
     # --- ce que les scripts utilisent
     def envoyer(self, message):
@@ -1547,6 +1837,14 @@ class Jeu:
         if numero == "toutes":
             return Manette(self._appareils)
         return Manette(self._appareils[numero - 1:numero])
+
+    @property
+    def tempo(self):
+        """La vitesse de la musique, en temps par minute."""
+        return self._tempo
+
+    @tempo.setter
+    def tempo(self, v): self._tempo = min(max(nombre(v), 20), 500)
 
     @property
     def souris_x(self): return self._souris_pour_le_script()[0]
@@ -1652,6 +1950,7 @@ class Jeu:
         for s in self.sprites:
             s.vx, s.vy, s._animation = 0, 0, None
         self._camera._recommencer()
+        self._piano._recommencer()
         self._demarrer("drapeau", None)
 
     def tout_arreter(self):
@@ -1853,6 +2152,8 @@ class Jeu:
             sprite = classe(self)
             self.sprites.append(sprite)
             self._par_nom[classe.nom] = [sprite]
+        if any(m.declencheur[0] == "piano" for c in classes for m in c._scripts):
+            self._piano._ouvrir()
         self._seuils = {m.declencheur[1] for c in classes for m in c._scripts if m.declencheur[0] == "chrono"}
         self._touches = pygame.key.get_pressed()
         self._trouver_manettes()
@@ -1883,6 +2184,8 @@ class Jeu:
                 self._appuyer(e.key)
             elif e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
                 self._bouger_souris(e)
+        self._piano._avancer()
+        self._musique.avancer()
         self._touches = pygame.key.get_pressed()
         self._manettes_au_clavier()
         for a, select, start in self._quitter:

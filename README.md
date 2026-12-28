@@ -61,6 +61,21 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
+## Musique et piano
+
+Les blocs **Musique** de Scratch (extensions, en bas à gauche) marchent en pygame et sur le RetroPie, avec les mêmes 21 instruments et 18 tambours : `yield from self.note(60, 0.5)`, `yield from self.tambour(1, 0.25)`, `self.instrument = 12`, `jeu.tempo = 120`.
+
+Un piano ou un clavier MIDI branché en USB se lit avec les blocs Marquis, sur le RetroPie, sous Windows et dans Chrome (qui demande la permission) :
+
+| Bloc | Python produit |
+| --- | --- |
+| quand une note est jouée au piano | `@quand_piano` |
+| note jouée au piano, force de la note | `jeu.piano.note`, `jeu.piano.force` |
+| note 60 enfoncée au piano ? | `jeu.piano.enfoncee(60)` |
+| faire entendre le piano avec mon instrument | `jeu.piano.jouer_avec(self)` |
+
+60 est le do du milieu. Exemple : `exemples/piano/piano.sb3`. Les sons viennent de Scratch (MPL-2.0) et voyagent avec le jeu dans `musique.zip`, seulement s'il fait de la musique.
+
 ## Du Python dans les blocs
 
 Trois blocs Marquis contiennent du Python : **Python** (à empiler), **valeur Python** (rond) et **Python ?** (à six côtés). Un double-clic sur le bloc, ou un clic sur son texte, ouvre la fenêtre de code : couleurs, auto-complétion, erreurs soulignées et liste de ce qui est disponible à cet endroit.

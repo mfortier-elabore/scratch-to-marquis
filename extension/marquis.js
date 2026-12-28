@@ -193,11 +193,48 @@
     if (source && source[FIXE]) { nouveau[FIXE] = true; enPlace(nouveau); }
   });
   runtime.on('PROJECT_START', () => {
+    if (runtime.targets.some(c => c.blocks.getScripts().some(b => c.blocks.getBlock(b).opcode === 'marquis_quandNote'))) ouvrirPiano();
     if (!camera.prete) return;
     camera.monde = camera.suivi = null;
     for (const c of runtime.targets) if (c[FIXE]) { delete c[FIXE]; enPlace(c); }
     allerCamera(0, 0);
   });
+
+  // -------------------------------------------------------------- piano MIDI
+  const piano = {ouvert: false, branche: false, note: 0, force: 0, enfoncees: new Set(), attente: [], cible: null};
+  const ouvrirPiano = async () => {
+    if (piano.ouvert) return;
+    piano.ouvert = true;
+    runtime.on('BEFORE_EXECUTE', () => {
+      if (!piano.attente.length) return;  // une note par image, pour qu'un accord ne perde rien
+      [piano.note, piano.force] = piano.attente.shift();
+      runtime.startHats('marquis_quandNote');
+    });
+    runtime.on('PROJECT_START', () => { piano.cible = null; piano.attente = []; });
+    if (!navigator.requestMIDIAccess) return;
+    try {
+      const midi = await navigator.requestMIDIAccess();
+      const ecouter = () => {
+        const entrees = [...midi.inputs.values()];
+        piano.branche = entrees.some(e => e.state === 'connected');
+        for (const e of entrees) e.onmidimessage = m => recevoirNote(...m.data);
+      };
+      midi.onstatechange = ecouter;
+      ecouter();
+    } catch (e) {
+      console.warn('Piano MIDI :', e);
+    }
+  };
+  const recevoirNote = (etat, note, force = 0) => {
+    if (etat >> 4 === 9 && force) {
+      piano.enfoncees.add(note);
+      piano.attente.push([note, Math.max(1, Math.round(force / 1.27))]);
+      const jouer = piano.cible && runtime._primitives.music_playNoteForBeats;
+      if (jouer) jouer({NOTE: note, BEATS: 1}, {runtime, target: piano.cible, stackFrame: {}, yield () {}});
+    } else if (etat >> 4 === 8 || etat >> 4 === 9) {
+      piano.enfoncees.delete(note);
+    }
+  };
 
   // ------------------------------------------------------ planches de sprites
   const demanderPlanche = () => {
@@ -276,6 +313,13 @@
           {opcode: 'cameraX', blockType: R, text: 'x de la caméra'},
           {opcode: 'cameraY', blockType: R, text: 'y de la caméra'},
           '---',
+          {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
+          {opcode: 'noteDuPiano', blockType: R, text: 'note jouée au piano'},
+          {opcode: 'forceDuPiano', blockType: R, text: 'force de la note'},
+          {opcode: 'pianoEnfonce', blockType: Scratch.BlockType.BOOLEAN, text: 'note [N] enfoncée au piano ?', arguments: {N: {type: Scratch.ArgumentType.NOTE, defaultValue: 60}}},
+          {opcode: 'pianoBranche', blockType: Scratch.BlockType.BOOLEAN, text: 'piano branché ?'},
+          {opcode: 'pianoJoue', blockType: C, text: 'faire entendre le piano avec mon instrument'},
+          '---',
           {opcode: 'python', blockType: C, text: 'Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: '# mon code'}}},
           {opcode: 'pythonValeur', blockType: R, text: 'valeur Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.x + 10'}}},
           {opcode: 'pythonTest', blockType: Scratch.BlockType.BOOLEAN, text: 'Python [CODE] ?', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.y > 0'}}}
@@ -323,6 +367,16 @@
       enPlace(target);
       runtime.requestRedraw();
     }
+    noteDuPiano () { ouvrirPiano(); return piano.note; }
+    forceDuPiano () { ouvrirPiano(); return piano.force; }
+    pianoEnfonce ({N}) { ouvrirPiano(); return piano.enfoncees.has(Math.round(nombre(N))); }
+    pianoBranche () { ouvrirPiano(); return piano.branche; }
+    pianoJoue (_, {target}) {
+      ouvrirPiano();
+      piano.cible = target;
+      if (!runtime._primitives.music_playNoteForBeats) Scratch.vm.extensionManager.loadExtensionURL('music');
+    }
+
     cameraX () { return camera.x; }
     cameraY () { return camera.y; }
 

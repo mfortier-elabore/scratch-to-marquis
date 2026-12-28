@@ -98,6 +98,17 @@ AIDE = {
         ("self.jouer_son(\"${1:nom}\")", "joue un son du sprite"),
         ("self.volume", "volume en %"),
     ],
+    "Musique et piano": [
+        ("yield from self.note(${1:60}, ${2:0.5})", "joue une note pendant tant de temps; 60 est le do du milieu"),
+        ("yield from self.tambour(${1:1}, ${2:0.25})", "frappe un tambour, de 1 à 18"),
+        ("yield from self.silence(${1:0.25})", "attend tant de temps"),
+        ("self.instrument", "de 1 (piano) à 21, comme dans Scratch"),
+        ("jeu.tempo", "vitesse de la musique, en temps par minute"),
+        ("jeu.piano.jouer_avec(self)", "fait entendre le piano MIDI avec l'instrument de ce sprite"),
+        ("jeu.piano.note", "la dernière note jouée au piano MIDI; @quand_piano démarre un script à chaque note"),
+        ("jeu.piano.force", "force de la dernière note, de 1 à 100"),
+        ("jeu.piano.enfoncee(${1:60})", "vrai si cette touche du piano est enfoncée"),
+    ],
     "Calculs": [
         ("hasard(${1:1}, ${2:10})", "nombre au hasard entre les deux"),
         ("arrondir(${1:n})", "au plus proche entier"),

@@ -1,9 +1,9 @@
 // Les jeux tout en Python : leur fichier (le même .zip que pour le RetroPie),
 // et leur copie gardée par le navigateur.
-import {unzipSync, zipSync, strToU8} from 'fflate';
+import {unzipSync, zipSync, strToU8, strFromU8} from 'fflate';
 
 const SITE = new URL('../../../', import.meta.url);
-const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
+const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|musique\.zip$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
 
 // Un projet : {nom, fichiers: {'casse_briques/images/x.png': octets}, origine}.
 // Son code est dans nom/nom.py; origine est le .sb3 d'avant la bascule.
@@ -29,6 +29,9 @@ export const lireZip = octets => {
   return projet;
 };
 
+const avecMusique = fichiers => Object.entries(fichiers)
+  .some(([chemin, donnees]) => chemin.endsWith('.py') && /\b(note|tambour|jouer_avec)\(/.test(strFromU8(donnees)));
+
 // Le jeu complet, avec le moteur à jour. Décompressé dans roms/ports, il est prêt.
 export const ecrireZip = async (projet, avecOrigine) => {
   const {nom, fichiers, origine} = projet;
@@ -38,6 +41,7 @@ export const ecrireZip = async (projet, avecOrigine) => {
     [`${nom}.sh`]: [strToU8(`#!/bin/bash\n# Lanceur RetroPie. En cas de problème : ${nom}/journal.txt\nbash "$(dirname "$0")/${nom}/lancer" ${nom}\n`), {os: 3, attrs: 0o100755 << 16}],
     ...fichiers, [`${nom}/marquis.py`]: moteur, [`${nom}/lancer`]: lancer
   };
+  if (avecMusique(fichiers)) contenu[`${nom}/musique.zip`] = [await prendre('moteur/musique.zip'), {level: 0}];
   if (avecOrigine && origine) contenu[`${nom}/blocs.sb3`] = origine;
   return zipSync(contenu, {level: 6});
 };
