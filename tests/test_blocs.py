@@ -5,6 +5,8 @@ puis ce que la comparaison ne voit pas (sons, questions, recommencer, sauvegarde
 """
 
 import ast
+import zipfile
+import collections
 import base64
 import gzip
 import json
@@ -85,6 +87,65 @@ class Manettes(unittest.TestCase):
         self.assertEqual(self.appuis(axes=(0.1, -0.1)), set())
         self.assertEqual(self.appuis(axes=(), croix=((1, 1),)), {"droite", "haut"})
         self.assertEqual(self.appuis(numero=2, boutons=(2,)), set())
+
+    def test_touches_enfoncees_par_une_manette(self):
+        """Un projet fait pour le clavier se joue à la manette, répétition comprise."""
+        jeu = marquis.Jeu("essai")
+        appuyees, temps = [], [0]
+        jeu._appuyer, jeu.horloge, jeu._touches = appuyees.append, lambda: temps[0], collections.defaultdict(bool)
+        jeu._appareils = [self.Appareil(), self.Appareil()]
+        jeu._boutons = [{"A": 2}, {"A": 2}]
+        jeu.touches_manettes = {1: {"gauche": ["gauche", "a"], "A": "espace", "B": "clic"}}
+
+        def image(secondes, manette, boutons=(), axes=(0, 0)):
+            temps[0] = secondes
+            jeu._appareils[manette].enfonces, jeu._appareils[manette].axes = boutons, axes
+            del appuyees[:]
+            jeu._manettes_au_clavier()
+            return len(appuyees)
+
+        self.assertEqual(image(0, 0), 0)
+        self.assertFalse(jeu.clavier("toutes"))
+        self.assertEqual(image(0.1, 0, axes=(-1, 0)), 2)
+        self.assertTrue(jeu.clavier("gauche") and jeu.clavier("a") and jeu.clavier("toutes"))
+        self.assertEqual(image(0.2, 0), 0)
+        self.assertEqual(image(0.3, 1, boutons=(2,)), 1)  # seule, la 2e manette joue aussi pour le joueur 1
+        self.assertEqual([image(t, 1, boutons=(2,)) for t in (0.5, 0.79, 0.81, 0.82, 0.85)], [0, 0, 1, 0, 1])
+        jeu.touches_manettes[2] = {"A": "f"}
+        image(1, 1, boutons=(2,))
+        self.assertTrue(jeu.clavier("f") and not jeu.clavier("espace"))
+
+    def test_correspondance_devinee(self):
+        def deviner(*sprites):
+            m = traduire.Projet._deviner_manettes(["".join('jeu.clavier("%s")\n' % t for t in s) for s in sprites])
+            return {j: {b: t for b, t in x.items() if t} for j, x in m.items()}
+        self.assertEqual(deviner(["haut", "gauche", "espace"]), {1: {"haut": ["haut"], "gauche": ["gauche"], "A": ["espace"]}, 2: {}})
+        self.assertEqual(deviner(["gauche", "a", "w"]), {1: {"haut": ["w"], "gauche": ["gauche", "a"]}, 2: {}})
+        self.assertEqual(deviner(["gauche", "l", "entrée"], ["a", "d", "f"]), {
+            1: {"gauche": ["gauche"], "A": ["l"], "Start": ["entrée"]}, 2: {"gauche": ["a"], "droite": ["d"], "A": ["f"]}})
+        self.assertEqual(deviner(["gauche", "z"]), {1: {"gauche": ["gauche"], "A": ["z"]}, 2: {}})
+
+    def test_commentaire_manettes(self):
+        with tempfile.TemporaryDirectory() as d:
+            pygame.init()
+            p, carre = Projet(), rectangle(4, 4, (0, 0, 0))
+            p.cible("Stage", [p.costume("fond", carre)])
+            p.cible("Chat", [p.costume("chat", carre)]).script(0, 0, drapeau(), si(clavier("space"), aller(0, 0)))
+            avant, apres = os.path.join(d, "avant.sb3"), os.path.join(d, "apres.sb3")
+            p.enregistrer(avant, 480, 360, 30, extensions=[], options=None)
+            for reglages, voulu in (("A : rien\njoueur 2, b = p et up arrow", '    2: {"B": ["p", "haut"]},\n}'), ("Z : p", None)):
+                with zipfile.ZipFile(avant) as a, zipfile.ZipFile(apres, "w") as b:
+                    for nom in a.namelist():
+                        x = a.read(nom)
+                        if nom == "project.json":
+                            j = json.loads(x)
+                            j["targets"][1]["comments"] = {"c": {"text": "Manettes\n" + reglages}}
+                            x = json.dumps(j)
+                        b.writestr(nom, x)
+                if voulu:
+                    self.assertIn("jeu.touches_manettes = {\n" + voulu, traduire.Projet(apres).python())
+                else:
+                    self.assertRaises(traduire.ErreurTraduction, traduire.Projet(apres).python)
 
 
 class NomsDeFichiers(unittest.TestCase):

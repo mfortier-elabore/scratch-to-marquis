@@ -126,7 +126,7 @@
         menus: {
           cotes: {acceptReporters: false, items: ['haut', 'bas', 'gauche', 'droite']},
           joueurs: {acceptReporters: false, items: ['1', '2', '3', '4']},
-          boutons: {acceptReporters: false, items: ['gauche', 'droite', 'haut', 'bas', 'A', 'B', 'X', 'Y', 'L', 'R', 'Start', 'Select']}
+          boutons: {acceptReporters: false, items: ['gauche', 'droite', 'haut', 'bas', 'A', 'B', 'X', 'Y', 'Start', 'Select', 'L', 'R']}
         }
       };
     }

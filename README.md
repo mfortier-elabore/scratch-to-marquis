@@ -2,7 +2,7 @@
 
 Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou un RetroPie.
 
-État : **étape 2**. Tous les blocs de base de Scratch sont traduits : mouvement, apparence, sons, événements, clones, capteurs, opérateurs, variables, listes, blocs personnalisés, plus les extensions Stylo et Manette (Gamepad). Il manque le volume du micro. Ce bloc et ceux des autres extensions (musique, vidéo, synthèse vocale) arrêtent la traduction, qui donne leur nom.
+État : **étape 3**. Tous les blocs de base de Scratch sont traduits : mouvement, apparence, sons, événements, clones, capteurs, opérateurs, variables, listes, blocs personnalisés, plus les extensions Stylo, Manette (Gamepad) et Marquis. Il manque le volume du micro. Ce bloc et ceux des autres extensions (musique, vidéo, synthèse vocale) arrêtent la traduction, qui donne leur nom.
 
 ## Essayer
 
@@ -15,7 +15,7 @@ Au premier lancement, `tester.bat` crée un environnement Python privé dans `.v
 
 Ailleurs : `python3 tester.py [projet.sb3]`.
 
-Pour voir ou modifier les blocs, ouvrir `exemples/pong/pong.sb3` ou `exemples/casse-briques/casse_briques.sb3` dans [TurboWarp](https://desktop.turbowarp.org/).
+Pour voir ou modifier les blocs, ouvrir `exemples/pong/pong.sb3`, `exemples/casse-briques/casse_briques.sb3` ou `exemples/canons/canons.sb3` dans [TurboWarp](https://desktop.turbowarp.org/).
 
 Touches du Pong :
 
@@ -31,6 +31,43 @@ Dans tous les jeux :
 - Quitter : Échap, ou Select + Start.
 - Recommencer comme avec le drapeau vert : F5. Quand le jeu a exécuté « stop tout », Entrée ou Start aussi.
 
+## Les blocs Marquis
+
+Dans TurboWarp : bouton des extensions en bas à gauche, **Extension personnalisée**, onglet **Fichier**, choisir `extension/marquis.js` et cocher **Exécuter sans bac à sable**. Ajouter l'extension d'abord, puis ouvrir `canons.sb3`.
+
+| Bloc | Python produit |
+| --- | --- |
+| mettre la vitesse à x: 3 y: 0 | `self.vx, self.vy = 3, 0` |
+| ajouter à la vitesse x: 1 y: 0 | `self.vx += 1` |
+| propulser à la vitesse 10 vers la direction 45 | `self.propulser(10, 45)` |
+| subir la gravité 0.5 | `self.vy -= 0.5` |
+| bouger selon la vitesse | `self.bouger()` |
+| rebondir vers haut en gardant 90 % de la vitesse | `self.rebondir("haut", 90)` |
+| animer marche à 10 costumes par seconde | `self.animer("marche", 10)` |
+| animer marche une fois | `yield from self.animer_une_fois("marche", 10)` |
+| joueur 1 appuie sur A ? | `jeu.joueur(1).appuie("A")` |
+
+- La vitesse est en pas par image. Un clone part avec la vitesse de son original.
+- L'animation « marche » prend les costumes nommés « marche 1 », « marche 2 », et ainsi de suite.
+- **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
+- Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
+
+## Jouer à la manette un projet fait pour le clavier
+
+Rien à changer : la traduction associe les touches du projet aux manettes. Les flèches vont aux directions, les autres touches aux boutons A, B, X, Y, Start et Select, de la plus utilisée à la moins utilisée. Si un sprite obéit aux flèches et un autre à W, A, S, D, chacun a sa manette. Sinon, toutes les manettes jouent pour le même joueur.
+
+Pour choisir soi-même, ajouter dans les blocs un commentaire dont la première ligne est « Manettes » :
+
+```
+Manettes
+joueur 1, A : espace
+joueur 1, B : clic
+joueur 2, haut : w
+joueur 1, X : rien
+```
+
+`clic` est le bouton de la souris. La correspondance obtenue est écrite au début du jeu traduit, dans `jeu.touches_manettes`. Un projet qui a déjà des blocs de manette garde les siens.
+
 ## Ce qui diffère de Scratch
 
 - Les variables « cloud » sont gardées d'une partie à l'autre dans `sauvegarde.json`, à côté du jeu, sans Internet. Un record peut donc survivre à l'arrêt du jeu.
@@ -42,7 +79,7 @@ Dans tous les jeux :
 
 ## Sur le RetroPie
 
-Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Le lanceur cherche lui-même un Python qui a pygame 2, en commençant par celui des autres lanceurs du dossier `ports`. Si le jeu ne démarre pas, l'erreur reste à l'écran une minute.
+Avec une clé USB RetroPie : brancher la clé dans le PC, double-cliquer sur `mettre_sur_la_cle.bat`, puis brancher la clé dans le Pi. Sinon, copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Le lanceur cherche lui-même un Python qui a pygame 2, en commençant par celui des autres lanceurs du dossier `ports`. Si le jeu ne démarre pas, l'erreur reste à l'écran une minute.
 
 Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, temps par image) et `journal.txt` (erreurs). Le lanceur les copie aussi dans `/opt/retropie/configs` : une clé USB RetroPie branchée ensuite les reçoit dans `retropie/configs/from_retropie/configs`, sous `ports/rapports` ou `all/emulationstation/rapports`.
 
@@ -61,7 +98,7 @@ Avec un Python qui a pygame, par exemple celui de `.venv` :
 python -m unittest discover tests
 ```
 
-Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, et 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base.
+Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, 1800 de Canons, 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base, et 400 d'un autre (`tests/marquis.sb3`) pour les blocs Marquis.
 
 Pour comparer un autre projet, il faut Node, Playwright et le moteur de TurboWarp (voir l'en-tête de `tests/jouer_turbowarp.mjs`) :
 

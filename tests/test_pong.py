@@ -68,7 +68,7 @@ class Pong(unittest.TestCase):
                 ast.parse(f.read(), feature_version=(3, 7))
 
     def test_lanceur_en_fins_de_ligne_unix(self):
-        for nom in ("pong.sh", os.path.join("pong", "lancer.sh")):
+        for nom in ("pong.sh", os.path.join("pong", "lancer")):
             with open(os.path.join(self.dossier.name, nom), "rb") as f:
                 self.assertNotIn(b"\r", f.read())
 

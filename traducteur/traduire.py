@@ -36,6 +36,8 @@ import pygame
 
 TOUCHES = {"space": "espace", "up arrow": "haut", "down arrow": "bas", "left arrow": "gauche",
            "right arrow": "droite", "enter": "entrée", "any": "toutes"}
+SENS = ["haut", "bas", "gauche", "droite"]
+BOUTONS = ["A", "B", "X", "Y", "Start", "Select", "L", "R"]
 
 # Priorités de Python, pour ne mettre que les parenthèses utiles.
 OU, ET, NON, COMPARE, SOMME, PRODUIT, MOINS, ATOME = range(1, 9)
@@ -162,8 +164,10 @@ class Projet:
         if gardees:
             lignes += ["", "# Les variables nuage gardent leur valeur d'une partie à l'autre"]
             lignes += ["jeu.conserver(%s)" % ", ".join(litteral_texte(n) for n in gardees)]
-        for c in self.cibles:
-            lignes += ["", ""] + c.python()
+        classes = [c.python() for c in self.cibles]
+        lignes += self._touches_manettes(["\n".join(c) for c in classes])
+        for c in classes:
+            lignes += ["", ""] + c
         lignes += self._afficheurs()
         lignes += ["", "", 'if __name__ == "__main__":',
                    "    jeu.lancer([%s], __file__)" % ", ".join(c.classe for c in self.cibles)]
@@ -171,6 +175,69 @@ class Projet:
             raise ErreurTraduction("Je ne sais pas encore traduire :\n" + "\n".join(
                 "  - " + p for p in dict.fromkeys(self.problemes)))
         return "\n".join(lignes) + "\n"
+
+    def _touches_manettes(self, classes):
+        """Quelle touche du clavier chaque bouton de manette enfonce. Un projet
+        qui a déjà des blocs de manette n'en reçoit pas, sauf s'il le demande
+        avec un commentaire « Manettes »."""
+        manettes = {1: {}, 2: {}}
+        code = "\n".join(classes)
+        if "jeu.joueur(" not in code and "jeu.manette(" not in code:
+            manettes = self._deviner_manettes(classes)
+        for cible in self.json["targets"]:
+            for c in cible.get("comments", {}).values():
+                lignes = c["text"].strip().split("\n")
+                if lignes[0].strip(" :").lower() == "manettes":
+                    for ligne in filter(str.strip, lignes[1:]):
+                        self._regler_manette(manettes, ligne)
+        manettes = {j: {b: t[0] if len(t) == 1 else t for b, t in m.items() if t} for j, m in manettes.items()}
+        if not any(manettes.values()):
+            return []
+        return ["", "# Les touches que les boutons de chaque manette enfoncent", "jeu.touches_manettes = {"] + [
+            "    %d: {%s}," % (j, ", ".join("%s: %s" % (litteral_texte(b), json.dumps(t, ensure_ascii=False)) for b, t in m.items()))
+            for j, m in manettes.items() if m] + ["}"]
+
+    @staticmethod
+    def _deviner_manettes(classes):
+        trouvees = [re.findall(r'(?:jeu\.clavier|@quand_touche)\("((?:[^"\\]|\\.)*)"\)|jeu\.(souris_enfoncee)', c) for c in classes]
+        trouvees = [[t or "clic" for t, _ in l] for l in trouvees]
+        toutes = [t for l in trouvees for t in l]
+        fleches = dict(zip(SENS, SENS))
+        lettres = dict(zip(SENS, "wsad" if "w" in toutes or "a" in toutes else "zsqd"))
+        # Il faut au moins deux lettres de direction : « z » seul est un bouton.
+        if len(set(lettres.values()) & set(toutes)) < 2:
+            lettres = {}
+        a_fleches, a_lettres = (any(t in toutes for t in d.values()) for d in (fleches, lettres))
+        # Flèches et lettres dans le même sprite : un seul joueur, qui a le choix.
+        ensemble = any(set(l) & set(SENS) and set(l) & set(lettres.values()) for l in trouvees)
+        deux = a_fleches and a_lettres and not ensemble
+        manettes = {1: {}, 2: {}}
+        for sens in SENS:
+            manettes[1][sens] = [t for t in (fleches[sens], None if deux else lettres.get(sens)) if t in toutes]
+            manettes[2][sens] = [t for t in (lettres.get(sens),) if deux and t in toutes]
+        actions = [t for t in dict.fromkeys(toutes) if t not in SENS and t not in lettres.values() and t != "toutes"]
+        actions.sort(key=toutes.count, reverse=True)
+        for joueur in (1, 2):
+            siennes = [t for t in actions if (deux and t in "fgrtqe12") == (joueur == 2)]
+            libres = list(BOUTONS)
+            if "entrée" in siennes:
+                manettes[joueur]["Start"] = ["entrée"]
+                libres.remove("Start")
+                siennes.remove("entrée")
+            manettes[joueur].update((b, [t]) for b, t in zip(libres, siennes))
+        if manettes[1] == dict.fromkeys(SENS, []) and "toutes" in toutes:
+            manettes[1]["A"] = ["espace"]
+        return manettes
+
+    def _regler_manette(self, manettes, ligne):
+        """« joueur 1, A : espace ». « rien » libère le bouton."""
+        m = re.match(r"\s*(?:joueur\s*([1-4])\s*,?\s*)?(\w+)\s*[:=]\s*(.+?)\s*$", ligne, re.I)
+        bouton = m and next((b for b in SENS + BOUTONS if b.lower() == m.group(2).lower()), None)
+        touches = [TOUCHES.get(t.strip().lower(), t.strip().lower()) for t in m.group(3).split(" et ")] if m else []
+        if not bouton or any(t not in ("rien", "clic") and marquis._code_touche(t) is None for t in touches):
+            self.problemes.append("réglage de manette « %s » (exemple : joueur 1, A : espace)" % ligne.strip())
+            return
+        manettes.setdefault(int(m.group(1) or 1), {})[bouton] = [t for t in touches if t != "rien"]
 
     def _afficheurs(self):
         """Les variables et les listes montrées à l'écran."""
@@ -230,8 +297,11 @@ class Projet:
         for c in self.cibles:
             c.exporter_medias(dossier)
         shutil.copyfile(MOTEUR, os.path.join(dossier, "marquis.py"))
-        with open(os.path.join(os.path.dirname(MOTEUR), "lancer.sh"), encoding="utf-8") as f:
-            ecrire(os.path.join(dossier, "lancer.sh"), f.read())
+        with open(os.path.join(os.path.dirname(MOTEUR), "lancer"), encoding="utf-8") as f:
+            ecrire(os.path.join(dossier, "lancer"), f.read())
+        ancien = os.path.join(dossier, "lancer.sh")  # son nom d'avant, que RetroPie montrait dans son menu
+        if os.path.exists(ancien):
+            os.remove(ancien)
         ecrire(os.path.join(dossier, nom + ".py"), code)
         lanceur = os.path.join(sortie, nom + ".sh")
         ecrire(lanceur, LANCEUR.format(nom=nom))
@@ -246,7 +316,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
   read -r -p "Appuie sur Entrée pour fermer."
   exit 1
 esac
-bash "$(dirname "$0")/{nom}/lancer.sh" {nom}
+bash "$(dirname "$0")/{nom}/lancer" {nom}
 """
 
 

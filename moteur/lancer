@@ -1,5 +1,6 @@
 #!/bin/bash
-# Lance le jeu de ce dossier sur le RetroPie. Usage : bash lancer.sh nom_du_jeu
+# Lance le jeu de ce dossier sur le RetroPie. Usage : bash lancer nom_du_jeu
+# Sans .sh dans son nom : EmulationStation montre tous les .sh, même ceux des sous-dossiers.
 # Trouve un Python qui a pygame 2, garde les erreurs dans journal.txt et les
 # montre à l'écran si le jeu ne démarre pas.
 cd "$(dirname "$0")" || exit 1
@@ -7,6 +8,11 @@ JEU="$1"
 PORTS="$(cd .. && pwd)"
 MEMOIRE="$HOME/.python_des_jeux"  # le Python trouvé la dernière fois
 exec 3>&1 4>&2 > journal.txt 2>&1
+
+# Son ancien nom faisait apparaître chaque jeu en double dans le menu.
+for ancien in "$PORTS"/*/lancer.sh; do
+  sed -n 2p "$ancien" 2>/dev/null | grep -q '^# Lance le jeu de ce dossier sur le RetroPie\.' && rm -f "$ancien"
+done
 
 a_pygame() { RAISON="$("$@" -c 'import pygame; pygame.SCALED' 2>&1)"; }
 
@@ -65,7 +71,7 @@ echo "Fin : code $CODE après $((SECONDS - DEBUT)) s"
 # De quoi comprendre un problème sans clavier ni terminal sur le Pi.
 { id; ls -la "$PORTS" /opt/retropie/configs/ports; ls -ld /opt/retropie/configs/ports
   for lanceur in "$PORTS"/*.sh; do
-    grep -q 'lancer\.sh\|journal\.txt' "$lanceur" || { echo "=== $lanceur"; cat "$lanceur"; }
+    grep -q '^# Lanceur RetroPie\. En cas' "$lanceur" || { echo "=== $lanceur"; cat "$lanceur"; }
   done; } > appareil.txt 2>&1
 
 # RetroPie copie ce dossier sur la clé USB la prochaine fois qu'on la branche.

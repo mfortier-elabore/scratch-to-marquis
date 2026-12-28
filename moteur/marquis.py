@@ -1378,8 +1378,10 @@ class Joueur:
 
     def appuie(self, bouton):
         """bouton : gauche, droite, haut, bas, A, B, X, Y, L, R, Start ou Select."""
-        if bouton in self.clavier and self.jeu.clavier(self.clavier[bouton]):
-            return True
+        return (bouton in self.clavier and self.jeu.clavier(self.clavier[bouton])) or self.manette_appuie(bouton)
+
+    def manette_appuie(self, bouton):
+        """Comme appuie, sans regarder le clavier."""
         a = self.appareil
         if a is None:
             return False
@@ -1400,7 +1402,7 @@ def _boutons(appareil):
     import xml.etree.ElementTree as ET
     chemin = "/opt/retropie/configs/all/emulationstation/es_input.cfg"
     boutons = {"A": 0, "B": 1, "X": 2, "Y": 3, "L": 4, "R": 5, "Select": 8, "Start": 9}
-    noms = {"a": "A", "b": "B", "x": "X", "y": "Y", "leftshoulder": "L", "rightshoulder": "R", "select": "Select",
+    noms = {"a": "A", "b": "B", "x": "X", "y": "Y", "leftshoulder": "L", "rightshoulder": "R", "pageup": "L", "pagedown": "R", "select": "Select",
             "start": "Start", "up": "haut", "down": "bas", "left": "gauche", "right": "droite"}
     try:
         for c in ET.parse(chemin).getroot().iter("inputConfig"):
@@ -1428,6 +1430,8 @@ class Jeu:
         self._sons_joues = {}
         self._par_nom, self._clones, self._questions = {}, 0, []
         self._appareils, self._boutons, self._quitter, self._touches = [], [], [], ()
+        self.touches_manettes = {}  # {1: {"A": "espace"}} : le bouton A du joueur 1 appuie sur espace
+        self._tenues, self._derniere = {}, None  # touches tenues par une manette : depuis quand
         self._souris, self._clic, self._glisse = (0, 0), False, None
         self._debut_chrono = self._maintenant = 0
         self._depasses, self._arrete = set(), False
@@ -1448,9 +1452,9 @@ class Jeu:
 
     def clavier(self, touche):
         if touche in ("toutes", "any"):
-            return any(self._touches)
+            return any(self._touches) or bool(self._tenues)
         code = _code_touche(touche)
-        return code is not None and bool(self._touches[code])
+        return code is not None and (bool(self._touches[code]) or code in self._tenues)
 
     def joueur(self, numero): return Joueur(self, numero)
 
@@ -1466,7 +1470,7 @@ class Jeu:
     def souris_y(self): return self._souris[1]
 
     @property
-    def souris_enfoncee(self): return self._clic
+    def souris_enfoncee(self): return self._clic or "clic" in self._tenues
 
     @property
     def chrono(self): return max(0, self._maintenant - self._debut_chrono)
@@ -1783,10 +1787,35 @@ class Jeu:
             elif e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
                 self._bouger_souris(e)
         self._touches = pygame.key.get_pressed()
+        self._manettes_au_clavier()
         for a, select, start in self._quitter:
             if max(select, start) < a.get_numbuttons() and a.get_button(select) and a.get_button(start):
                 return False
         return True
+
+    def _manettes_au_clavier(self):
+        """Les manettes appuient sur les touches choisies dans touches_manettes.
+        Quand un seul joueur est prévu, toutes les manettes jouent pour lui."""
+        if not self.touches_manettes:
+            return
+        voulues, maintenant = [], self.horloge()
+        for i in range(len(self._appareils)):
+            joueur = self.joueur(i + 1)
+            touches = self.touches_manettes.get(i + 1 if len(self.touches_manettes) > 1 else min(self.touches_manettes), {})
+            for bouton, noms in touches.items():
+                if joueur.manette_appuie(bouton):
+                    voulues += [noms] if isinstance(noms, str) else noms
+        codes = ["clic" if nom == "clic" else _code_touche(nom) for nom in voulues]
+        self._tenues = {c: self._tenues.get(c) for c in codes if c is not None}
+        for code, depuis in list(self._tenues.items()):
+            if depuis is None:
+                self._tenues[code], self._derniere = maintenant + 0.5, code
+            elif code != self._derniere or maintenant < depuis:
+                continue
+            else:  # une touche tenue se répète, comme au clavier
+                self._tenues[code] = maintenant + 0.033
+            if code != "clic" and not self._questions:
+                self._appuyer(code)
 
     def _est_start(self, e):
         return any(e.button == start and e.instance_id == a.get_instance_id() for a, _, start in self._quitter)
