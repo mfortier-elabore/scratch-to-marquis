@@ -5,6 +5,7 @@ puis ce que la comparaison ne voit pas (sons, questions, recommencer, sauvegarde
 """
 
 import ast
+import base64
 import gzip
 import json
 import os
@@ -66,6 +67,26 @@ class NomsDeFichiers(unittest.TestCase):
             images = os.listdir(os.path.join(os.path.dirname(fichier), "images"))
             self.assertEqual(len(images), 7)
             self.assertTrue(all(n.isascii() for n in images))
+
+
+class Dessins(unittest.TestCase):
+    def test_photo_dans_un_dessin(self):
+        """Une image bitmap collée dans un costume vectoriel garde sa place et son ordre."""
+        pygame.init()
+        carre = pygame.Surface((4, 4))
+        carre.fill((0, 0, 255))
+        photo = base64.b64encode(png(carre)).decode()
+        svg = """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+            width="20" height="10" viewBox="0,0,20,10"><rect width="20" height="10" fill="#ff0000"/>
+            <image x="10" y="4" width="4" height="4" transform="scale(1,1)" xlink:href="data:image/png;base64,%s"/>
+            <rect x="12" y="4" width="2" height="4" fill="#00ff00"/></svg>""" % photo
+        image = traduire.dessiner_svg(svg.encode())
+        self.assertEqual([tuple(image.get_at((x, 6)))[:3] for x in (5, 11, 13)],
+                         [(255, 0, 0), (0, 0, 255), (0, 255, 0)])
+
+    def test_dessin_vide(self):
+        image = traduire.dessiner_svg(b'<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"></svg>')
+        self.assertEqual(image.get_size(), (1, 1))
 
 
 def menu_son(nom): return Menu("sound_sounds_menu", {"SOUND_MENU": nom})
@@ -132,14 +153,26 @@ class PetitProjet(unittest.TestCase):
         jeu = self.lancer([drapeau(), B("sound_setvolumeto", VOLUME=50), effet("PAN", -100), jouer_son("bip")],
                           [B("event_whenkeypressed", {"KEY_OPTION": "a"}), effet("PITCH", 120), jouer_son("bip")])
         s = jeu.sprite("Sprite")
-        self.images(2)
+        self.images(4)  # le volume et l'effet prennent une image chacun, comme dans Scratch
         normal = s._canaux["bip"].get_sound().get_length()
         self.assertAlmostEqual(normal, 0.3, delta=0.02)
         self.assertGreater(s._gauche_droite()[0], 0.5)
         self.assertAlmostEqual(s._gauche_droite()[1], 0)
         self.touche(pygame.K_a, "a")
-        self.images(2)
+        self.images(4)
         self.assertAlmostEqual(s._canaux["bip"].get_sound().get_length(), normal / 2, delta=0.02)  # une octave
+
+    def test_son_arrete_avec_son_script(self):
+        stop = B("control_stop", {"STOP_OPTION": "other scripts in sprite"},
+                 mutation={"tagName": "mutation", "children": [], "hasnext": "true"})
+        jeu = self.lancer([drapeau(), B("sound_playuntildone", SOUND_MENU=menu_son("bip")), mettre("fini", 1)],
+                          [B("event_whenkeypressed", {"KEY_OPTION": "a"}), stop], variables={"fini": 0})
+        s = jeu.sprite("Sprite")
+        self.images(2)
+        self.assertTrue(s._attendus[0][0].get_busy())
+        self.touche(pygame.K_a, "a")
+        self.images(2)
+        self.assertEqual((s._attendus, jeu.fini), ([], 0))
 
     def test_clic(self):
         jeu = self.lancer([B("event_whenthisspriteclicked"), ajouter("clics", 1)], variables={"clics": 0})

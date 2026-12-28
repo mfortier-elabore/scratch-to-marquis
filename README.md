@@ -37,7 +37,7 @@ Dans tous les jeux :
 - Une variable affichée en mode « curseur » montre sa valeur, sans curseur à glisser.
 - Les textes à l'écran et les bulles utilisent la police de pygame.
 - Le bord d'une forme tournée ou vectorielle peut différer d'un pixel. Un contact calculé au pixel près peut alors arriver une image plus tôt ou plus tard.
-- Un costume vectoriel qui contient une photo est refusé, avec son nom : le convertir en bitmap dans l'éditeur.
+- Un costume vectoriel qui contient une photo illisible est refusé, avec son nom : le convertir en bitmap dans l'éditeur.
 - Animer « tournoyer » ou « fisheye » sur une grande image demande beaucoup de calcul au Pi.
 
 ## Sur le RetroPie

@@ -8,7 +8,9 @@ arrête tout avec un message clair : rien n'est ignoré en silence.
 """
 
 import argparse
+import base64
 import builtins
+import copy
 import io
 import json
 import keyword
@@ -18,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import wave
 import zipfile
@@ -71,7 +74,7 @@ def identifiant(nom, pris):
 
 def nom_de_fichier(nom, pris=()):
     """Sans accent ni majuscule : une clé USB relue par le Pi peut les abîmer."""
-    n = re.sub(r"\W+", "_", unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()).strip("_") or "sans_nom"
+    n = re.sub(r"[\W_]+", "_", unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()).strip("_") or "sans_nom"
     base, i = n, 2
     while n in pris:
         n, i = "%s_%d" % (base, i), i + 1
@@ -292,6 +295,7 @@ ACTIONS = {
     "pen_penUp": "self.stylo_haut()", "pen_setPenColorToColor": "self.couleur_stylo({COLOR!v})",
     "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
 }
+REGLAGES_SON = {"sound_setvolumeto", "sound_changevolumeby", "sound_seteffectto", "sound_changeeffectby"}
 # Ces actions prennent du temps : elles s'écrivent avec `yield`.
 ATTENTES = {
     "control_wait": "yield attendre({DURATION})", "motion_glidesecstoxy": "yield from self.glisser({SECS}, {X}, {Y})",
@@ -618,6 +622,13 @@ class Cible:
         return self.attente("if jeu.trop_long():", "    yield") if sans_fin else []
 
     def instruction(self, b):
+        lignes = self._instruction(b)
+        # Scratch prend une image pour régler un son, sauf quand ses limites sont levées.
+        if b["opcode"] in REGLAGES_SON and not self.rapide and self.projet.reglages["runtimeOptions"].get("miscLimits", True):
+            lignes = lignes + self.attente("yield IMAGE_SUIVANTE")
+        return lignes
+
+    def _instruction(self, b):
         op = b["opcode"]
         bloc = lambda tete, corps: [tete] + ["    " + l for l in corps or ["pass"]]
         if op in ACTIONS:
@@ -797,7 +808,7 @@ class Cible:
             v = self.num(b, "VALUE", 0)
             if re.fullmatch(r"-?\d+(\.\d+)?", v):
                 return "@quand_chrono(%s)" % v, "chrono_" + v
-        if op.startswith(("event_", "control_start_as")) or "when" in op:
+        if op.startswith("control_start_as") or "when" in op:
             self.probleme("déclencheur %s" % op)
         return None  # un bloc posé seul dans un coin ne fait rien
 
@@ -849,8 +860,8 @@ class Cible:
         for x in c["costumes"]:
             if x["dataFormat"] == "svg":
                 source = self.projet.zip.read(x["md5ext"])
-                if b"<image" in source:
-                    self.probleme("costume « %s » : une photo dans une image vectorielle "
+                if any(photo_incluse(n) is None for n in photos(source)):
+                    self.probleme("costume « %s » : une photo illisible dans une image vectorielle "
                                   "(dans l'éditeur : convertir en bitmap)" % x["name"])
             k, e = x.get("bitmapResolution", 1) or 1, self._echelle(x)
             lignes.append("        Costume(%s, %s, centre=(%s, %s)%s)," % (
@@ -943,15 +954,14 @@ class Cible:
             # Tout est mis à la taille finale ici, sur le PC, pas sur le Pi.
             if x["dataFormat"] == "svg":
                 donnees = agrandir_svg(donnees, e)
-            image = pygame.image.load(io.BytesIO(donnees), "x." + x["dataFormat"])
+            image = (dessiner_svg(donnees) if x["dataFormat"] == "svg" else
+                     par_un_fichier(pygame.image.load, donnees, "." + x["dataFormat"]))
             if x["dataFormat"] != "svg" and k != e:
                 copie = pygame.Surface(image.get_size(), pygame.SRCALPHA)
                 copie.blit(image, (0, 0))
                 image = pygame.transform.smoothscale(
                     copie, [max(1, round(t * e / k)) for t in image.get_size()])
             if x["dataFormat"] == "svg":
-                if b"<text" in donnees:
-                    image = ecrire_textes(image, donnees)
                 # Scratch coupe la fraction de pixel au bout du dessin.
                 image = image.subsurface([0, 0] + [
                     max(1, min(v, math.floor(t * e + 1e-6))) for v, t in zip(image.get_size(), taille_svg(donnees, e))])
@@ -962,6 +972,15 @@ class Cible:
                 f.write(donnees if son_simple(donnees) else convertir_son(donnees))
 
 
+def par_un_fichier(charger, donnees, extension):
+    """Dans un navigateur, pygame lit les fichiers mais pas les données en mémoire."""
+    with tempfile.TemporaryDirectory() as d:
+        chemin = os.path.join(d, "x" + extension)
+        with open(chemin, "wb") as f:
+            f.write(donnees)
+        return charger(chemin)
+
+
 def son_simple(donnees):
     """Un .wav non compressé, que n'importe quel pygame sait lire."""
     i = donnees.find(b"fmt ", 0, 200)
@@ -970,7 +989,8 @@ def son_simple(donnees):
 
 def convertir_son(donnees):
     ancien = os.environ.get("SDL_AUDIODRIVER")
-    os.environ["SDL_AUDIODRIVER"] = "dummy"  # pas besoin de haut-parleurs pour convertir
+    if sys.platform != "emscripten":  # un navigateur n'a que son propre pilote
+        os.environ["SDL_AUDIODRIVER"] = "dummy"  # pas besoin de haut-parleurs pour convertir
     try:
         pygame.mixer.quit()
         pygame.mixer.init(22050, -16, 1)
@@ -980,12 +1000,12 @@ def convertir_son(donnees):
             w.setnchannels(canaux)
             w.setsampwidth(2)
             w.setframerate(taux)
-            w.writeframes(pygame.mixer.Sound(io.BytesIO(donnees)).get_raw())
+            w.writeframes(par_un_fichier(pygame.mixer.Sound, donnees, ".mp3" if donnees[:4] != b"RIFF" else ".wav").get_raw())
         return sortie.getvalue()
     finally:
         pygame.mixer.quit()
         if ancien is None:
-            del os.environ["SDL_AUDIODRIVER"]
+            os.environ.pop("SDL_AUDIODRIVER", None)
         else:
             os.environ["SDL_AUDIODRIVER"] = ancien
 
@@ -1015,13 +1035,59 @@ def agrandir_svg(donnees, echelle):
     return (source[:debut.start()] + neuf + source[debut.end():]).encode("utf-8")
 
 
-def ecrire_textes(image, donnees):
-    """pygame dessine les formes d'un SVG, mais pas ses textes. On les ajoute
-    par-dessus, avec une police du PC."""
+SVG = "{http://www.w3.org/2000/svg}"
+FORMES = {SVG + n for n in ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon")}
+
+
+def photos(donnees):
+    """Les images placées dans un dessin vectoriel."""
+    return list(ElementTree.fromstring(donnees).iter(SVG + "image")) if b"<image" in donnees else []
+
+
+def photo_incluse(noeud):
+    """(extension, données) de l'image, ou None si on ne sait pas la lire."""
+    lien = noeud.get("{http://www.w3.org/1999/xlink}href") or noeud.get("href") or ""
+    m = re.match(r"data:image/(png|jpe?g|bmp|gif);base64,", lien)
+    try:
+        return m and ("." + m.group(1), base64.b64decode(lien[m.end():]))
+    except ValueError:
+        return None
+
+
+def dessiner_svg(donnees):
+    """pygame dessine les formes d'un SVG, mais ni ses textes ni ses photos.
+    On découpe donc le dessin en tranches, de l'arrière vers l'avant."""
+    if 0 in taille_svg(donnees):
+        return pygame.Surface((1, 1), pygame.SRCALPHA)  # un costume vide
+    charger = lambda d: par_un_fichier(pygame.image.load, d, ".svg")
+    if b"<text" not in donnees and b"<image" not in donnees:
+        return charger(donnees)
+    ElementTree.register_namespace("", SVG[1:-1])
     racine = ElementTree.fromstring(donnees)
-    copie = pygame.Surface(image.get_size(), pygame.SRCALPHA)
-    copie.blit(image, (0, 0))
-    vue = [float(n) for n in re.split(r"[\s,]+", racine.get("viewBox", "0 0 %d %d" % image.get_size()).strip())]
+    copie = pygame.Surface(charger(donnees).get_size(), pygame.SRCALPHA)
+    tranches = [[]]  # des listes de formes, séparées par un texte ou une photo
+    for noeud in racine.iter():
+        if noeud.tag in FORMES:
+            tranches[-1].append(noeud)
+        elif noeud.tag in (SVG + "text", SVG + "image"):
+            tranches += [noeud, []]
+    for tranche in tranches:
+        if not isinstance(tranche, list):
+            ajouter_au_dessin(copie, racine, tranche)
+        elif tranche:
+            seule, gardees = copy.deepcopy(racine), {id(n) for n in tranche}
+            jumeaux = list(zip(racine.iter(), seule.iter()))
+            parents = {enfant: noeud for noeud in seule.iter() for enfant in noeud}
+            for noeud, jumeau in jumeaux:
+                if noeud.tag in (SVG + "text", SVG + "image") or noeud.tag in FORMES and id(noeud) not in gardees:
+                    parents[jumeau].remove(jumeau)
+            copie.blit(charger(ElementTree.tostring(seule)), (0, 0))
+    return copie
+
+
+def ajouter_au_dessin(copie, racine, voulu):
+    """Un texte, avec une police du PC, ou une photo, à sa place dans le dessin."""
+    vue = [float(n) for n in re.split(r"[\s,]+", racine.get("viewBox", "0 0 %d %d" % copie.get_size()).strip())]
     k = float(re.match(r"[\d.]+", racine.get("width", str(vue[2]))).group()) / (vue[2] or 1)
     pygame.font.init()
 
@@ -1047,7 +1113,9 @@ def ecrire_textes(image, donnees):
         m = composer(m, noeud.get("transform"))
         herite = dict(herite, **{a: noeud.get(a) for a in ("fill", "font-size", "font-family", "font-weight")
                                  if noeud.get(a)})
-        if noeud.tag.endswith("}text") or noeud.tag == "text":
+        if noeud is voulu and noeud.tag == SVG + "image":
+            placer_photo(copie, noeud, m)
+        elif noeud is voulu:
             taille = float(re.match(r"[\d.]+", herite.get("font-size", "16")).group())
             grossi = math.hypot(m[0], m[1]) or 1
             police = pygame.font.SysFont(
@@ -1084,7 +1152,27 @@ def ecrire_textes(image, donnees):
             parcourir(enfant, m, herite)
 
     parcourir(racine, [k, 0, 0, k, -vue[0] * k, -vue[1] * k], {})
-    return copie
+
+
+def placer_photo(copie, noeud, m):
+    extension, donnees = photo_incluse(noeud)
+    chargee = par_un_fichier(pygame.image.load, donnees, extension)
+    photo = pygame.Surface(chargee.get_size(), pygame.SRCALPHA)
+    photo.blit(chargee, (0, 0))
+    x, y = float(noeud.get("x", 0)), float(noeud.get("y", 0))
+    l, h = float(noeud.get("width", photo.get_width())), float(noeud.get("height", photo.get_height()))
+    coins = [(m[0] * a + m[2] * b + m[4], m[1] * a + m[3] * b + m[5]) for a in (x, x + l) for b in (y, y + h)]
+    if m[0] * m[3] < m[1] * m[2]:
+        photo = pygame.transform.flip(photo, False, True)
+    angle = math.degrees(math.atan2(m[1], m[0]))
+    if angle % 90:
+        taille = [max(1, round(l * math.hypot(m[0], m[1]))), max(1, round(h * math.hypot(m[2], m[3])))]
+        photo = pygame.transform.rotate(pygame.transform.smoothscale(photo, taille), -angle)
+        copie.blit(photo, photo.get_rect(center=[round(sum(c) / 4) for c in zip(*coins)]))
+    else:
+        g, d, haut, bas = [round(f(c[i] for c in coins)) for i in (0, 1) for f in (min, max)]
+        photo = pygame.transform.rotate(photo, -angle)
+        copie.blit(pygame.transform.smoothscale(photo, (max(1, d - g), max(1, bas - haut))), (g, haut))
 
 
 def en_nombre(c):

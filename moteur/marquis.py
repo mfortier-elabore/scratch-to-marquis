@@ -24,7 +24,7 @@ import pygame
 
 __all__ = ["Jeu", "Sprite", "Scene", "Costume", "Liste", "Afficheur",
            "quand_drapeau", "quand_recoit", "quand_touche", "quand_clique", "quand_clone",
-           "quand_fond", "quand_chrono", "attendre", "SOURIS", "BORD", "AU_HASARD",
+           "quand_fond", "quand_chrono", "attendre", "IMAGE_SUIVANTE", "SOURIS", "BORD", "AU_HASARD",
            "nombre", "texte", "vrai", "plus_grand", "plus_petit", "egal", "lettre", "contient",
            "diviser", "modulo", "arrondir", "plancher", "plafond", "racine", "sinus", "cosinus",
            "tangente", "arcsinus", "arccosinus", "arctangente", "ln", "log10", "exponentielle",
@@ -281,11 +281,11 @@ class attendre:
         self.secondes = max(0, secondes)
 
 
-class _Patienter(attendre):
-    """Attend un événement extérieur, comme la fin d'un son."""
+class _ImageSuivante:
+    """Pas avant la prochaine image, même si rien n'a bougé à l'écran."""
 
-    def __init__(self):
-        self.secondes = 0
+
+IMAGE_SUIVANTE = _ImageSuivante()
 
 
 class _ArretScript(Exception):
@@ -320,10 +320,12 @@ class _Fil:
         except (StopIteration, _ArretScript):
             self.fini = True
             return True
+        if pause is IMAGE_SUIVANTE:
+            self.reveil = math.inf  # le jeu le réveille au début de chaque image
+            return False
         if isinstance(pause, attendre):
             self.reveil = maintenant + pause.secondes
-            if type(pause) is attendre:
-                jeu.a_redessiner = True
+            jeu.a_redessiner = True
             return False
         return True
 
@@ -412,12 +414,7 @@ class Costume:
             source = self._deformee(*effets[1:5]) if effets and any(effets[1:5]) else self.image
             vue = self._colorer(source, effets[0], *effets[5:]) if effets else source
             image, cx, cy = self._tourner(vue, *cle[:3])
-            if cle[1] == 90:
-                forme = self._forme(cle[0] / 100, miroir, effets)
-            else:
-                # Un sprite transparent se touche encore : on part de l'image sans couleur.
-                tournee = image if vue is source else self._tourner(source, *cle[:3])[0]
-                forme = (pygame.mask.from_surface(tournee, 0), math.ceil(-cx), math.ceil(-cy))
+            forme = self._forme(cle[0] / 100, cle[1], miroir, effets)
             self._pretes[cle] = (image, cx, cy, forme)
         return self._pretes[cle]
 
@@ -439,17 +436,21 @@ class Costume:
             cy = image.get_height() / 2 - decalage.y
         return image, cx, cy
 
-    def _points(self, k, miroir, effets):
+    def _points(self, k, direction, miroir, effets, cadre=False):
         """Où Scratch regarde dans l'image quand il teste une collision : les
         points entiers, en étirant un peu l'image. Une forme peut donc déborder
-        d'un pixel d'un côté. Renvoie (x0, colonnes, y0, rangées)."""
+        d'un pixel d'un côté. Renvoie (x0, colonnes, y0, rangées) dans l'image
+        tournée. Direction : 90, 180, 270 ou 0. `cadre` : sans dépasser le
+        cadre du sprite, au pixel près."""
         tuiles, grain = (_tuiles(effets[4]), abs(effets[3]) / 10) if effets else (1, 0)
 
         def sources(taille, centre, pixels, retourne=False):
             trouvees = []
             n = pixels * (1 if self.vectoriel else 2)  # Scratch double les images bitmap
             grandeur, c = taille * k or 1, centre * k
-            for i in range(math.floor(-grandeur - abs(c)) - 1, math.ceil(grandeur + abs(c)) + 2):
+            debut, fin = (c - grandeur, c) if retourne else (-c, grandeur - c)
+            marge = 0 if cadre else math.ceil(grandeur) + 1
+            for i in range(math.floor(debut) - marge, math.ceil(fin) + marge + 1):
                 u = ((c - i) if retourne else (i + c)) / grandeur
                 if 0 <= u < 1:
                     u = _repeter(u, taille, tuiles, grain)
@@ -458,39 +459,66 @@ class Costume:
                     trouvees.append((i, source if self.vectoriel else source // 2))
             return trouvees[0][0] if trouvees else 0, [t[1] for t in trouvees] or [0]
 
-        return (sources(self.taille[0], self.centre[0], self.image.get_width(), miroir)
-                + sources(self.taille[1], self.centre[1], self.image.get_height()))
+        l, h = self.image.get_size()
+        x = lambda retourne: sources(self.taille[0], self.centre[0], l, retourne)
+        y = lambda retourne: sources(self.taille[1], self.centre[1], h, retourne)
+        depuis_la_fin = lambda s, n: (s[0], [n - 1 - i for i in s[1]])
+        if direction == 180:
+            return depuis_la_fin(y(True), h) + x(False)
+        if direction == 0:
+            return y(False) + depuis_la_fin(x(True), l)
+        if direction == 270:
+            return depuis_la_fin(x(True), l) + depuis_la_fin(y(True), h)
+        return x(miroir) + y(False)
 
-    def _forme(self, k, miroir, effets):
+    def _pencher(self, image, k, direction):
+        """L'image tournée d'un angle quelconque, étirée comme dans `_points`.
+        Renvoie (image, x0, y0)."""
+        tailles, sources = [t * k or 1 for t in self.taille], []
+        for grandeur, pixels in zip(tailles, image.get_size()):
+            n = pixels * (1 if self.vectoriel else 2)
+            trouvees = (math.floor((i + 0.5) / grandeur * (n - 1)) for i in range(math.ceil(2 * grandeur) + 1))
+            sources.append([s if self.vectoriel else s // 2 for s in trouvees if s < n] or [0])
+        image = _etirer(image, *sources)
+        coin = pygame.math.Vector2(image.get_width() / 2 - self.centre[0] * k,
+                                   image.get_height() / 2 - self.centre[1] * k).rotate(direction - 90)
+        image = pygame.transform.rotate(image, 90 - direction)
+        return image, math.ceil(coin.x - image.get_width() / 2), math.ceil(coin.y - image.get_height() / 2)
+
+    def _forme(self, k, direction, miroir, effets):
         """Les pixels touchables, et la position du premier par rapport au
         centre du sprite."""
-        x0, xs, y0, ys = self._points(k, miroir, effets)
         tordus = effets[1:3] if effets else (0, 0)
         image = self._deformee(*tordus + (0, 0)) if any(tordus) else self.image
         pixels = pygame.mask.from_surface(image, 0)
-        if self.vectoriel and (effets and any(effets[1:5]) or not 0.99 < k < 1.01):
+        if self.vectoriel and (effets and any(effets[1:5]) or direction % 90 or not 0.99 < k < 1.01):
             # Un point touche alors aussi quand un pixel voisin est visible.
             proches = pygame.mask.Mask(pixels.get_size())
             for d in ((0, 0), (-1, 0), (0, -1), (-1, -1)):
                 proches.draw(pixels, d)
             pixels = proches
         blanc = pixels.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 255))
-        return pygame.mask.from_threshold(_etirer(blanc, xs, ys), (255, 255, 255), (1, 1, 1, 255)), x0, y0
+        if direction % 90:
+            blanc, x0, y0 = self._pencher(blanc, k, direction)
+        else:
+            x0, xs, y0, ys = self._points(k, direction, miroir, effets, cadre=True)
+            blanc = _etirer(pygame.transform.rotate(blanc, 90 - direction), xs, ys)
+        return pygame.mask.from_threshold(blanc, (255, 255, 255), (1, 1, 1, 255)), x0, y0
 
     def couleurs(self, taille, direction, miroir=False, effets=()):
         """(image, x, y) des couleurs touchables, placées comme les collisions."""
         cle = ("couleurs", round(taille, 1), round(direction) % 360, miroir, effets)
         if cle not in self._pretes:
-            if cle[2] == 90:
-                x0, xs, y0, ys = self._points(cle[1] / 100, miroir, effets)
-                tordus = effets[1:3] if effets else (0, 0)
-                image = self._deformee(*tordus + (0, 0)) if any(tordus) else self.image
-                if effets:
-                    image = self._colorer(image, effets[0], *effets[5:])
-                self._pretes[cle] = _etirer(image, xs, ys), x0, y0
+            tordus = effets[1:3] if effets else (0, 0)
+            image = self._deformee(*tordus + (0, 0)) if any(tordus) else self.image
+            if effets:
+                image = self._colorer(image, effets[0], *effets[5:])
+            k = cle[1] / 100
+            if cle[2] % 90:
+                self._pretes[cle] = self._pencher(image, k, cle[2])
             else:
-                image, cx, cy, _ = self.pret(taille, direction, miroir, effets)
-                self._pretes[cle] = image, math.ceil(-cx), math.ceil(-cy)
+                x0, xs, y0, ys = self._points(k, cle[2], miroir, effets)
+                self._pretes[cle] = _etirer(pygame.transform.rotate(image, 90 - cle[2]), xs, ys), x0, y0
         return self._pretes[cle]
 
     def _deformee(self, *effets):
@@ -630,7 +658,7 @@ class Sprite:
         self.glissable = d.get("glissable", False)
         self._effets = {}
         self._stylo = _Stylo()
-        self._canaux, self._bulle = {}, None
+        self._canaux, self._attendus, self._bulle = {}, [], None
         self._image = None       # résultat gardé de _pret()
         for nom, v in vars(type(self)).items():
             if isinstance(v, Liste):
@@ -904,7 +932,7 @@ class Sprite:
         q = _Question(self, texte(question))
         self.jeu._questions.append(q)
         while q in self.jeu._questions:
-            yield _Patienter()
+            yield IMAGE_SUIVANTE
 
     # --- capteurs
     def touche(self, but):
@@ -966,7 +994,7 @@ class Sprite:
             if isinstance(v, (Liste, dict)):
                 setattr(clone, nom, type(v)(v))
         clone.est_clone, clone._stylo = True, self._stylo.copier()
-        clone._canaux, clone._bulle = {}, None
+        clone._canaux, clone._attendus, clone._bulle = {}, [], None
         jeu._clones += 1
         jeu.sprites.insert(jeu.sprites.index(self), clone)
         jeu._par_nom[self.nom].append(clone)
@@ -984,7 +1012,6 @@ class Sprite:
         jeu._clones -= 1
         jeu.sprites.remove(self)
         jeu._par_nom[self.nom].remove(self)
-        jeu._questions = [q for q in jeu._questions if q.sprite is not self]
         self._arreter_scripts()
         self._change()
 
@@ -992,6 +1019,11 @@ class Sprite:
         for fil in self.jeu._fils:
             if fil.sprite is self and fil is not sauf:
                 fil.fini = True
+        self.jeu._questions = [q for q in self.jeu._questions if q.sprite is not self]
+        for canal, son in self._attendus:  # les « jouer jusqu'au bout » s'arrêtent avec leur script
+            if canal.get_sound() is son:
+                canal.stop()
+        self._attendus = []
 
     def arreter_autres_scripts(self):
         self._arreter_scripts(sauf=self.jeu._fil_actif)
@@ -1008,12 +1040,14 @@ class Sprite:
         s = self.jeu._son(self, son)
         if s is None:
             return None
-        ancien = self._canaux.get(son)
-        if ancien and ancien.get_busy() and ancien.get_sound() is s:
-            ancien.stop()  # le même son recommence, il ne se superpose pas
+        # Le même son recommence, il ne se superpose pas, même entre clones.
+        ancien, joue = self.jeu._sons_joues.get((self.nom, son), (None, None))
+        if ancien and ancien.get_sound() is joue:
+            ancien.stop()
         canal = s.play()
         if canal:
             self._canaux[son] = canal
+            self.jeu._sons_joues[self.nom, son] = canal, s
             canal.set_volume(*self._gauche_droite())
             return canal, s
         return None
@@ -1021,8 +1055,10 @@ class Sprite:
     def jouer_son_et_attendre(self, son):
         """À appeler avec `yield from`."""
         joue = self.jouer_son(son)
+        if joue:
+            self._attendus = [(c, s) for c, s in self._attendus if c.get_sound() is s] + [joue]
         while joue and joue[0].get_busy() and joue[0].get_sound() is joue[1]:
-            yield _Patienter()
+            yield IMAGE_SUIVANTE
 
     def _gauche_droite(self):
         p = (self._effets_son["gauche-droite"] + 100) / 400 * math.pi
@@ -1301,6 +1337,7 @@ class Jeu:
         self.a_redessiner = True
         self.sprites, self.sons, self.afficheurs, self.reponse = [], {}, [], ""
         self._fils, self._fil_actif, self._debut_fil = [], None, 0
+        self._sons_joues = {}
         self._par_nom, self._clones, self._questions = {}, 0, []
         self._appareils, self._quitter, self._touches = [], [], ()
         self._souris, self._clic, self._glisse = (0, 0), False, None
@@ -1588,6 +1625,9 @@ class Jeu:
         self._maintenant = self.horloge()
         limite = self._maintenant + 0.75 / self.images_par_seconde
         self.a_redessiner = False
+        for fil in self._fils:
+            if fil.reveil == math.inf:
+                fil.reveil = None
         actifs = True
         while actifs and not self.a_redessiner and self.horloge() < limite:
             actifs = False
@@ -1719,13 +1759,23 @@ class Jeu:
     def lancer(self, classes, fichier):
         """Joue jusqu'à Échap, ou Select + Start sur une manette. F5 recommence;
         après un « stop tout », Entrée ou Start aussi."""
-        dossier = os.path.dirname(os.path.abspath(fichier))
+        montre = pygame.time.Clock()
+        try:
+            for _ in self.partie(classes, os.path.dirname(os.path.abspath(fichier))):
+                montre.tick(self.images_par_seconde)
+        except Exception:
+            traceback.print_exc()
+            sys.exit(1)
+
+    def partie(self, classes, dossier):
+        """La partie, une image à la fois. Une page web a sa propre horloge :
+        elle demande l'image suivante quand elle est prête, sans `lancer`."""
         mesure = _Mesure(self) if "--mesure" in sys.argv else None
         try:
             if self._conservees:
                 self._charger_sauvegarde(dossier)
             self.preparer(classes, dossier)
-            montre, images = pygame.time.Clock(), 0
+            images = 0
             while self._evenements():
                 t0 = time.perf_counter()
                 self._avancer_scripts()
@@ -1734,15 +1784,12 @@ class Jeu:
                 t2 = time.perf_counter()
                 pygame.display.flip()
                 t3 = time.perf_counter()
-                montre.tick(self.images_par_seconde)
+                yield
                 images += 1
                 if self._conservees and images % 100 == 0:
                     self._sauvegarder()
                 if mesure:
                     mesure.noter(t1 - t0, t2 - t1, t3 - t2, time.perf_counter() - t0)
-        except Exception:
-            traceback.print_exc()
-            sys.exit(1)
         finally:
             self._sauvegarder()
             if mesure:

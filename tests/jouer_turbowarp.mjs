@@ -60,6 +60,23 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
     graine = (graine * 16807) % 2147483647;
     return graine / 2147483647;
   };
+  // Les sons et les minuteries suivent aussi le temps simulé.
+  let attentes = [];
+  const quand = (fin, faire) => { const a = {fin, faire}; attentes.push(a); return a; };
+  window.setTimeout = (f, ms = 0) => quand(t + ms, f);
+  window.clearTimeout = a => { attentes = attentes.filter(x => x !== a); };
+  for (const c of r.targets) {
+    const joues = {}, banque = c.sprite.soundBank;
+    if (!banque) continue;
+    const arreter = id => { const j = joues[id]; delete joues[id]; if (j) { clearTimeout(j.a); j.fini(); } };
+    banque.playSound = (cible, id) => new Promise(fini => {
+      arreter(id);
+      const secondes = banque.soundPlayers[id].buffer.duration;
+      joues[id] = {cible, fini, a: quand(t + 1000 * secondes, () => arreter(id))};
+    });
+    banque.stop = (cible, id) => { if (joues[id]?.cible === cible) arreter(id); };
+    banque.stopAllSounds = (cible = '*') => { for (const id in joues) if (cible === '*' || joues[id].cible === cible) arreter(id); };
+  }
   const duree = 1000 / (sc.cadence || 30) + 0.07;
   const cles = {haut: 'ArrowUp', bas: 'ArrowDown', gauche: 'ArrowLeft', droite: 'ArrowRight', espace: ' ', 'entrée': 'Enter'};
   const enfoncees = new Set();
@@ -80,6 +97,8 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
     lectures = 0;
     r._step();
     t = debut + duree;
+    for (const a of attentes.filter(a => a.fin <= t)) { clearTimeout(a); a.faire(); }
+    for (let p = 0; p < 10; p++) await null;  // certains blocs (volume, sons) finissent entre deux images
     const etat = {}, valeurs = {};
     for (const c of r.targets) {
       (etat[c.sprite.name] ||= []).push([c.x, c.y, c.direction, c.size, c.currentCostume, +c.visible]);

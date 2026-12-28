@@ -33,6 +33,24 @@ def ouvrir(fichier):
     return m.jeu, classes
 
 
+class SonSimule:
+    """Joue en silence, avec l'horloge du test. C'est son propre canal."""
+
+    def __init__(self, son, temps):
+        self.son, self.temps, self.fin = son, temps, None
+
+    def play(self):
+        self.fin = self.temps[0] + self.son.get_length()
+        return self
+
+    def stop(self): self.fin = None
+    def get_busy(self): return self.fin is not None and self.temps[0] < self.fin
+    def get_sound(self): return self if self.get_busy() else None
+    def get_length(self): return self.son.get_length()
+    def get_raw(self): return self.son.get_raw()
+    def set_volume(self, *_): pass
+
+
 def jouer(projet, scenario, photos=None):
     """La liste des états, une image à la fois, dans le format de TurboWarp."""
     ancien = random.random
@@ -64,6 +82,8 @@ def jouer(projet, scenario, photos=None):
                         costume.taille = traduire.taille_svg(p.zip.read(x["md5ext"]))
                 if not c.scene:
                     s._x, s._y, s._direction = c.json["x"], c.json["y"], c.json["direction"]
+            jeu.sons = {k: SonSimule(s, temps) for k, s in jeu.sons.items()}
+            jeu.arreter_sons = lambda: [s.stop() for s in jeu.sons.values()]
             duree = 1 / jeu.images_par_seconde + 0.00007
             etats = []
             for i in range(scenario["images"]):
