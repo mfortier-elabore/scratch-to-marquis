@@ -6,7 +6,7 @@ Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou 
 
 ## Essayer
 
-En ligne, même sur un Chromebook : <https://mfortier-elabore.github.io/scratch-to-marquis/>. La page est `index.html`, servie par GitHub Pages depuis la racine de `main`. Python et pygame y tournent dans le navigateur (`web/`).
+En ligne, même sur un Chromebook : <https://mfortier-elabore.github.io/scratch-to-marquis/>. On y programme en blocs (dossier `editeur/`, l'éditeur de TurboWarp avec les blocs Marquis), on joue le résultat en pygame et on l'exporte pour le RetroPie. La page est `index.html`, servie par GitHub Pages depuis la racine de `main`. Python et pygame y tournent dans le navigateur (`web/`).
 
 Sous Windows, il faut seulement [Python](https://www.python.org/downloads/) :
 
@@ -35,7 +35,7 @@ Dans tous les jeux :
 
 ## Les blocs Marquis
 
-Dans TurboWarp : bouton des extensions en bas à gauche, **Extension personnalisée**, onglet **Fichier**, choisir `extension/marquis.js` et cocher **Exécuter sans bac à sable**. Ajouter l'extension d'abord, puis ouvrir `canons.sb3`.
+Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extensions en bas à gauche, **Extension personnalisée**, onglet **Fichier**, choisir `extension/marquis.js` et cocher **Exécuter sans bac à sable**. Ajouter l'extension d'abord, puis ouvrir `canons.sb3`.
 
 | Bloc | Python produit |
 | --- | --- |

@@ -64,7 +64,7 @@ const message = e => {
   return i >= 0 ? t.slice(i + 18) : t;
 };
 
-const jouer = async (nom, projet) => {
+const jouer = async ({nom, projet, exporter}) => {
   try {
     dire('etat', 'Chargement de Python…');
     const py = await loadPyodide({indexURL: './pyodide/'});
@@ -79,6 +79,8 @@ const jouer = async (nom, projet) => {
     py.FS.writeFile(chemin, projet);
     py.runPython(DEPART);
     dire('python', py.globals.get('ouvrir')(chemin));
+    const zip = () => dire('zip', py.globals.get('pour_le_pi')().toJs());
+    if (exporter) return zip();
     const image = py.globals.get('image');
     image();
     const [largeur, hauteur, ips] = py.runPython('[jeu.largeur, jeu.hauteur, jeu.images_par_seconde]').toJs();
@@ -94,8 +96,7 @@ const jouer = async (nom, projet) => {
     window.images = 0;
     dire('pret');
     addEventListener('message', e => {
-      if (e.origin !== location.origin || e.data.quoi !== 'pi') return;
-      dire('zip', py.globals.get('pour_le_pi')().toJs());
+      if (e.origin === location.origin && e.data.quoi === 'pi') zip();
     });
     let prochain = performance.now();
     const boucle = t => {
@@ -117,7 +118,7 @@ const jouer = async (nom, projet) => {
 };
 
 addEventListener('message', e => {
-  if (e.origin === location.origin && e.data.quoi === 'jouer') jouer(e.data.nom, e.data.projet);
+  if (e.origin === location.origin && e.data.quoi === 'jouer') jouer(e.data);
 });
 dire('charge');
 </script>

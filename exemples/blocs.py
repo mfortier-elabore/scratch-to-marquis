@@ -98,6 +98,26 @@ class Cible:
         premier = self._pile(blocs, None)
         self.blocs[premier].update(topLevel=True, x=x, y=y)
 
+    def ranger(self):
+        """Empile les scripts dans une colonne, sans qu'ils se chevauchent."""
+        def hauteur(i):
+            h = 0
+            while i:
+                b = self.blocs[i]
+                h += 62
+                for nom, e in b["inputs"].items():
+                    if nom.startswith("SUBSTACK") and isinstance(e[1], str):
+                        h += 45 + hauteur(e[1])
+                    elif nom == "CONDITION":
+                        h += 30
+                i = b["next"]
+            return h
+        y = 40
+        for i, b in self.blocs.items():
+            if b.get("topLevel"):
+                b.update(x=40, y=y)
+                y += hauteur(i) + 60
+
     def _pile(self, blocs, parent):
         ids = []
         for b in blocs:
@@ -189,6 +209,9 @@ class Projet:
                 "but don't edit it by hand. This comment can be deleted to remove the stored settings.\n"
                 + json.dumps(reglages) + " // _twconfig_")
         cibles = []
+        if "marquis" in extensions:
+            for cible in self.cibles:
+                cible[-1].ranger()
         for i, (nom, costumes, sons, variables, listes, o, c) in enumerate(self.cibles):
             d = {"isStage": i == 0, "name": nom,
                  "variables": {self.variables[n]: [n, v] for n, v in variables.items()},

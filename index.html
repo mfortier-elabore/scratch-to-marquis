@@ -21,6 +21,8 @@
   button:hover, .ouvrir:hover { border-color: var(--encre); }
   button:disabled { opacity: .45; cursor: default; border-color: var(--trait); }
   button:focus-visible, .ouvrir:focus-within { outline: 3px solid var(--prune); outline-offset: 2px; }
+  a.ouvrir { text-decoration: none; }
+  .second { background: var(--carte); border-color: var(--prune); color: var(--prune); }
   .ouvrir input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   #scene { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3;
     width: 100%; max-height: 75vh; }
@@ -40,10 +42,11 @@
 <main>
   <header>
     <h1>Marquis</h1>
-    <p>Ouvre un projet Scratch ou TurboWarp : il est traduit en Python et joué avec pygame, ici même. Ton fichier reste sur ton ordinateur.</p>
+    <p>Programme un jeu en blocs, comme dans Scratch : il est traduit en Python et joué avec pygame, ici même ou sur un RetroPie. Tes fichiers restent sur ton ordinateur.</p>
   </header>
   <div class="barre">
-    <label class="ouvrir">Ouvrir un projet .sb3<input type="file" id="fichier" accept=".sb3"></label>
+    <a class="ouvrir" href="editeur/editor.html">Créer un jeu en blocs</a>
+    <label class="ouvrir second">Jouer un fichier .sb3<input type="file" id="fichier" accept=".sb3"></label>
     <span>ou essayer</span>
     <button data-exemple="exemples/canons/canons.sb3">Canons</button>
     <button data-exemple="exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
@@ -54,6 +57,7 @@
     <button id="recommencer" disabled>Recommencer</button>
     <button id="plein" disabled>Plein écran</button>
     <button id="pi" disabled>Télécharger pour le RetroPie</button>
+    <button id="blocs" hidden>Voir les blocs</button>
   </div>
   <p id="touches" hidden></p>
   <details id="code" hidden>
@@ -81,6 +85,7 @@ const jouer = () => {
   etat('Chargement…');
   $('code').hidden = true;
   $('touches').hidden = !(projet.exemple && TOUCHES[projet.nom]);
+  $('blocs').hidden = !projet.exemple;
   $('touches').textContent = TOUCHES[projet.nom] || '';
   cadre = document.createElement('iframe');
   cadre.title = 'Jeu';
@@ -122,10 +127,13 @@ $('fichier').addEventListener('change', e => { ouvrir(e.target.files[0]); e.targ
 for (const b of document.querySelectorAll('[data-exemple]')) {
   b.addEventListener('click', async () => {
     const r = await fetch(b.dataset.exemple);
-    projet = {nom: b.dataset.exemple.split('/').pop(), octets: new Uint8Array(await r.arrayBuffer()), exemple: true};
+    projet = {nom: b.dataset.exemple.split('/').pop(), octets: new Uint8Array(await r.arrayBuffer()), exemple: b.dataset.exemple};
     jouer();
   });
 }
+$('blocs').addEventListener('click', () => {
+  location.href = 'editeur/editor.html?project_url=' + encodeURIComponent(new URL(projet.exemple, location.href).href);
+});
 $('recommencer').addEventListener('click', jouer);
 $('plein').addEventListener('click', () => $('scene').requestFullscreen().then(() => cadre.focus()));
 $('pi').addEventListener('click', () => cadre.contentWindow.postMessage({quoi: 'pi'}, location.origin));

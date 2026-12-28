@@ -3,3 +3,5 @@
 *.bat text eol=crlf
 *.sb3 binary
 moteur/lancer text eol=lf
+editeur/** -text
+web/pyodide/** -text

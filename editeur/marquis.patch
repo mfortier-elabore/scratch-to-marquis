@@ -1,0 +1,488 @@
+diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
+new file mode 100644
+index 0000000..d61241b
+--- /dev/null
++++ b/src/components/marquis/marquis-boutons.jsx
+@@ -0,0 +1,130 @@
++// Marquis : joue le projet en pygame, ou l'exporte pour le RetroPie.
++import React from 'react';
++import PropTypes from 'prop-types';
++import Button from '../button/button.jsx';
++import styles from '../menu-bar/menu-bar.css';
++
++const PAGE = '../web/jeu.html';
++
++const element = (nom, style, texte) => {
++    const e = document.createElement(nom);
++    e.style.cssText = style;
++    if (texte) e.textContent = texte;
++    return e;
++};
++
++const telecharger = (octets, nom) => {
++    const a = document.createElement('a');
++    a.href = URL.createObjectURL(new Blob([octets], {type: 'application/zip'}));
++    a.download = nom;
++    document.body.appendChild(a);
++    a.click();
++    a.remove();
++    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
++};
++
++// quoi : « jouer » ou « pi ». Une page neuve, donc un Python neuf, chaque fois.
++const ouvrir = async (vm, titre, quoi) => {
++    vm.stopAll();
++    // Un exemple ouvert par son adresse garde le nom de son fichier.
++    const adresse = new URLSearchParams(location.search).get('project_url');
++    const exemple = adresse && /^(Projet|Project|)$/.test(titre || '') ? adresse.split('/').pop().replace(/\.sb3$/, '') : '';
++    const nom = `${exemple || (titre || '').trim() || 'mon jeu'}.sb3`;
++    const projet = new Uint8Array(await vm.saveProjectSb3('arraybuffer'));
++
++    const fond = element('dialog', 'padding:0;border:0;border-radius:12px;background:#1c1820;color:#fff;' +
++        'width:min(94vw, 1100px);height:min(92vh, 860px);overflow:hidden;font:16px/1.5 system-ui,sans-serif');
++    const corps = element('div', 'display:flex;flex-direction:column;height:100%');
++    const barre = element('div', 'display:flex;gap:10px;align-items:center;padding:10px 14px');
++    const style = 'font:inherit;padding:6px 14px;border-radius:8px;border:1px solid #6b6072;background:#2f2735;color:#fff;cursor:pointer';
++    const titreBarre = element('strong', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
++        quoi === 'pi' ? 'Export pour le RetroPie' : 'Jeu en pygame');
++    const python = element('button', style, 'Voir le Python');
++    const pi = element('button', style, 'RetroPie');
++    const fermer = element('button', style, 'Fermer');
++    python.hidden = pi.hidden = true;
++    const scene = element('div', 'position:relative;flex:1;min-height:0;background:#000');
++    const cadre = element('iframe', 'position:absolute;inset:0;width:100%;height:100%;border:0');
++    cadre.title = 'Jeu en pygame';
++    cadre.allow = 'autoplay; gamepad; fullscreen';
++    const plein = 'position:absolute;inset:0;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;background:#000;color:#fff';
++    const etat = element('div', plein, 'Chargement…');
++    etat.setAttribute('role', 'status');
++    const code = element('pre', `${plein};white-space:pre;font:14px/1.5 ui-monospace,monospace;background:#1c1820`);
++    code.hidden = true;
++    barre.append(titreBarre, python, pi, fermer);
++    scene.append(cadre, etat, code);
++    corps.append(barre, scene);
++    fond.append(corps);
++
++    const dire = message => cadre.contentWindow.postMessage(message, location.origin);
++    const recevoir = e => {
++        if (e.source !== cadre.contentWindow || e.origin !== location.origin) return;
++        const {quoi: recu, valeur} = e.data;
++        if (recu === 'charge') dire({quoi: 'jouer', nom, projet, exporter: quoi === 'pi'});
++        if (recu === 'etat') etat.textContent = valeur;
++        if (recu === 'python') {
++            code.textContent = valeur;
++            python.hidden = false;
++        }
++        if (recu === 'pret') {
++            etat.style.display = 'none';
++            pi.hidden = false;
++            cadre.focus();
++        }
++        if (recu === 'fini') {
++            etat.style.display = '';
++            etat.textContent = 'Partie terminée.';
++        }
++        if (recu === 'erreur') {
++            etat.style.display = '';
++            etat.textContent = `Le jeu ne peut pas être traduit ou s'est arrêté.\n\n${valeur}`;
++        }
++        if (recu === 'zip') {
++            telecharger(valeur, `${nom.slice(0, -4)} pour RetroPie.zip`);
++            if (quoi === 'pi') {
++                etat.textContent = 'Le fichier est téléchargé.\n\n' +
++                    '1. Décompresse-le dans le dossier retropie/roms/ports de ta clé USB.\n' +
++                    '2. Branche la clé dans le Pi et attends que la copie finisse.\n' +
++                    '3. Redémarre EmulationStation : le jeu est dans Ports.';
++            }
++        }
++    };
++    addEventListener('message', recevoir);
++    python.onclick = () => {
++        code.hidden = !code.hidden;
++        python.textContent = code.hidden ? 'Voir le Python' : 'Voir le jeu';
++        if (code.hidden) cadre.focus();
++    };
++    pi.onclick = () => dire({quoi: 'pi'});
++    fermer.onclick = () => fond.close();
++    // L'éditeur ne doit pas recevoir les touches tapées ici.
++    fond.addEventListener('keydown', e => e.stopPropagation());
++    fond.addEventListener('close', () => {
++        removeEventListener('message', recevoir);
++        fond.remove();
++    });
++    cadre.src = PAGE;
++    document.body.append(fond);
++    fond.showModal();
++};
++
++const MarquisBoutons = ({vm, titre}) => (
++    <div style={{display: 'flex', gap: '8px'}}>
++        <Button
++            className={styles.feedbackButton}
++            onClick={() => ouvrir(vm, titre, 'jouer')} // eslint-disable-line react/jsx-no-bind
++        >{'Jouer en pygame'}</Button>
++        <Button
++            className={styles.feedbackButton}
++            onClick={() => ouvrir(vm, titre, 'pi')} // eslint-disable-line react/jsx-no-bind
++        >{'RetroPie'}</Button>
++    </div>
++);
++
++MarquisBoutons.propTypes = {
++    titre: PropTypes.string,
++    vm: PropTypes.shape({saveProjectSb3: PropTypes.func, stopAll: PropTypes.func}).isRequired
++};
++
++export default MarquisBoutons;
+diff --git a/src/components/menu-bar/menu-bar.css b/src/components/menu-bar/menu-bar.css
+index 444e77c..fcefe62 100644
+--- a/src/components/menu-bar/menu-bar.css
++++ b/src/components/menu-bar/menu-bar.css
+@@ -107,7 +107,7 @@
+ 
+ .feedback-button {
+     background-color: white;
+-    color: inherit;
++    color: $menu-bar-background;
+     height: 34px;
+ }
+ 
+diff --git a/src/components/menu-bar/menu-bar.jsx b/src/components/menu-bar/menu-bar.jsx
+index 46652e1..b7843d1 100644
+--- a/src/components/menu-bar/menu-bar.jsx
++++ b/src/components/menu-bar/menu-bar.jsx
+@@ -32,6 +32,7 @@ import ChangeUsername from '../../containers/tw-change-username.jsx';
+ import CloudVariablesToggler from '../../containers/tw-cloud-toggler.jsx';
+ import TWSaveStatus from './tw-save-status.jsx';
+ import TWNews from './tw-news.jsx';
++import MarquisBoutons from '../marquis/marquis-boutons.jsx';
+ 
+ import {openTipsLibrary, openSettingsModal, openRestorePointModal} from '../../reducers/modals';
+ import {setPlayer} from '../../reducers/mode';
+@@ -986,26 +987,12 @@ class MenuBar extends React.Component {
+                             />
+                         ) : []))}
+                     </div>
+-                    {/* tw: add a feedback button */}
++                    {/* Marquis : jouer en pygame et exporter */}
+                     <div className={styles.menuBarItem}>
+-                        <a
+-                            className={styles.feedbackLink}
+-                            href="https://scratch.mit.edu/users/GarboMuffin/#comments"
+-                            rel="noopener noreferrer"
+-                            target="_blank"
+-                        >
+-                            {/* todo: icon */}
+-                            <Button className={styles.feedbackButton}>
+-                                <FormattedMessage
+-                                    defaultMessage="{APP_NAME} Feedback"
+-                                    description="Button to give feedback in the menu bar"
+-                                    id="tw.feedbackButton"
+-                                    values={{
+-                                        APP_NAME
+-                                    }}
+-                                />
+-                            </Button>
+-                        </a>
++                        <MarquisBoutons
++                            titre={this.props.projectTitle}
++                            vm={this.props.vm}
++                        />
+                     </div>
+                 </div>
+ 
+diff --git a/src/containers/tw-security-manager.jsx b/src/containers/tw-security-manager.jsx
+index 93efeb8..9bc12f6 100644
+--- a/src/containers/tw-security-manager.jsx
++++ b/src/containers/tw-security-manager.jsx
+@@ -2,6 +2,7 @@ import React from 'react';
+ import PropTypes from 'prop-types';
+ import {connect} from 'react-redux';
+ import log from '../lib/log';
++import {EXTENSION_MARQUIS} from '../lib/marquis';
+ import bindAll from 'lodash.bindall';
+ import SecurityManagerModal from '../components/tw-security-manager-modal/security-manager-modal.jsx';
+ import SecurityModals from '../lib/tw-security-manager-constants';
+@@ -26,6 +27,8 @@ const isTrustedExtension = url => (
+     // Always trust our official extension repostiory.
+     url.startsWith('https://extensions.turbowarp.org/') ||
+ 
++    url === EXTENSION_MARQUIS ||
++
+     // For development.
+     url.startsWith('http://localhost:8000/') ||
+ 
+diff --git a/src/lib/brand.js b/src/lib/brand.js
+index 5e0b017..f00da70 100644
+--- a/src/lib/brand.js
++++ b/src/lib/brand.js
+@@ -1,4 +1,4 @@
+ // Legacy export format because this is used by some build-time scripts stuck in the past.
+ module.exports = {
+-    APP_NAME: 'TurboWarp'
++    APP_NAME: 'Marquis'
+ };
+diff --git a/src/lib/marquis.js b/src/lib/marquis.js
+new file mode 100644
+index 0000000..0199df0
+--- /dev/null
++++ b/src/lib/marquis.js
+@@ -0,0 +1,4 @@
++// L'extension Marquis, servie par le même site que l'éditeur.
++const EXTENSION_MARQUIS = new URL('../extension/marquis.js', location.href).href;
++
++export {EXTENSION_MARQUIS};
+diff --git a/src/lib/vm-manager-hoc.jsx b/src/lib/vm-manager-hoc.jsx
+index 637ba8b..1749bae 100644
+--- a/src/lib/vm-manager-hoc.jsx
++++ b/src/lib/vm-manager-hoc.jsx
+@@ -14,6 +14,7 @@ import {
+     projectError
+ } from '../reducers/project-state';
+ import log from './log';
++import {EXTENSION_MARQUIS} from './marquis';
+ 
+ /**
+  * List of fonts that could be used by security prompts.
+@@ -71,7 +72,13 @@ const vmManagerHOC = function (WrappedComponent) {
+         loadProject () {
+             // tw: stop when loading new project
+             this.props.vm.quit();
+-            return this.props.vm.loadProject(this.props.projectData)
++            // Marquis : ses blocs sont toujours là, et chargés avant le projet
++            // pour qu'un projet qui les contient s'ouvre sans question.
++            const extensions = this.props.vm.extensionManager;
++            const marquis = extensions.isExtensionLoaded('marquis') ?
++                Promise.resolve() :
++                extensions.loadExtensionURL(EXTENSION_MARQUIS).catch(e => log.error('Marquis', e));
++            return marquis.then(() => this.props.vm.loadProject(this.props.projectData))
+                 .then(() => {
+                     this.props.onLoadedProject(this.props.loadingState, this.props.canSave);
+                     // Wrap in a setTimeout because skin loading in
+diff --git a/src/playground/render-interface.jsx b/src/playground/render-interface.jsx
+index c6461d0..6901fbd 100644
+--- a/src/playground/render-interface.jsx
++++ b/src/playground/render-interface.jsx
+@@ -157,27 +157,20 @@ const Footer = () => (
+                     </a>
+                 </div>
+                 <div className={styles.footerSection}>
+-                    <a href="https://scratch.mit.edu/users/GarboMuffin/#comments">
++                    <a href="https://github.com/mfortier-elabore/scratch-to-marquis/issues">
+                         <FormattedMessage
+                             defaultMessage="Feedback & Bugs"
+                             description="Link to feedback/bugs page"
+                             id="tw.feedback"
+                         />
+                     </a>
+-                    <a href="https://github.com/TurboWarp/">
++                    <a href="https://github.com/mfortier-elabore/scratch-to-marquis">
+                         <FormattedMessage
+                             defaultMessage="Source Code"
+                             description="Link to source code"
+                             id="tw.code"
+                         />
+                     </a>
+-                    <a href="privacy.html">
+-                        <FormattedMessage
+-                            defaultMessage="Privacy Policy"
+-                            description="Link to privacy policy"
+-                            id="tw.privacy"
+-                        />
+-                    </a>
+                 </div>
+             </div>
+         </div>
+diff --git a/static/embedtest.html b/static/embedtest.html
+deleted file mode 100644
+index 546a453..0000000
+--- a/static/embedtest.html
++++ /dev/null
+@@ -1,15 +0,0 @@
+-<!DOCTYPE html>
+-<html>
+-  <head>
+-    <meta name="robots" content="noindex">
+-    <style>
+-      body {
+-        /* not quite white so we can test transparency */
+-        background-color: #ffeecc;
+-      }
+-    </style>
+-  </head>
+-  <body>
+-    <iframe src="embed.html?addons=pause,gamepad&settings-button&fullscreen-background=pink#443603478" width="482" height="412" allowtransparency="true" frameborder="0" scrolling="no" allowfullscreen></iframe>
+-  </body>
+-</html>
+diff --git a/static/embedtestbad.html b/static/embedtestbad.html
+deleted file mode 100644
+index abc2ad8..0000000
+--- a/static/embedtestbad.html
++++ /dev/null
+@@ -1,9 +0,0 @@
+-<!DOCTYPE html>
+-<html>
+-  <head>
+-    <meta name="robots" content="noindex">
+-  </head>
+-  <body>
+-    <iframe src="editor.html" width="482" height="412" allowtransparency="true" frameborder="0" scrolling="no" allowfullscreen></iframe>
+-  </body>
+-</html>
+diff --git a/static/privacy.html b/static/privacy.html
+deleted file mode 100644
+index a9d7e3f..0000000
+--- a/static/privacy.html
++++ /dev/null
+@@ -1,121 +0,0 @@
+-<!DOCTYPE html>
+-<html lang="en">
+-    <head>
+-        <title>TurboWarp Privacy Policy</title>
+-        <meta charset="utf8">
+-        <meta name="viewport" content="width=device-width, initial-scale=1">
+-        <style>
+-            body {
+-                font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+-                margin: 0; padding: 0;
+-            }
+-            header {
+-                background-color: hsla(0, 100%, 65%, 1);
+-                color: white;
+-                text-align: center;
+-                padding: 20px 0;
+-            }
+-            main {
+-                max-width: 600px;
+-                margin: auto;
+-            }
+-            @media (prefers-color-scheme: dark) {
+-                body { background: #111; color: #eee; }
+-                a { color: #4af; }
+-            }
+-        </style>
+-    </head>
+-
+-    <body>
+-        <header>
+-            <h1>TurboWarp Privacy Policy</h1>
+-        </header>
+-
+-        <main>
+-            <!-- UPDATE THIS WHEN MAKING CONTENT CHANGES -->
+-            <p><i>Updated November 28, 2026</i></p>
+-
+-            <p>The TurboWarp project respects your privacy. We're an open source project ran by volunteers. For transparency, this page lists all the places in TurboWarp where we or a third-party receive your data and how your data is handled.</p>
+-
+-            <h2>Abuse</h2>
+-            <p>When a service is being abused, we may take measures to collect information to protect the service. For example, we could log IP addresses making excessive amounts of requests. We strive to do this carefully so that no one is caught in the crossfire. Data is kept only as long as needed to stop the abuse.</p>
+-
+-            <h2>turbowarp.org</h2>
+-            <p>A randomly generated username may be saved in your browser. You can replace this with a custom username. Randomly generated usernames are anonymized by removing the random numbers before being sent to any cloud variable server.</p>
+-            <p>When you start a project that is loaded from Scratch, this may be logged so that a view counter can be incremented over time. Views are anonymous and can not be tied back to any user. You can prevent your views from being counted by unchecking the box below. This checkbox will not affect your ability to see view counts.</p>
+-            <p>
+-                <label>
+-                    <input type="checkbox" class="windchimes-optout">
+-                    Allow counting my views
+-                </label>
+-            </p>
+-            <script>
+-                (function() {
+-                    const isOptedOut = () => {
+-                        try {
+-                            const local = localStorage.getItem('tw:windchime_opt_out');
+-                            if (local !== null) {
+-                                return local === 'true';
+-                            }
+-                        } catch (e) {
+-                            // ignore
+-                        }
+-                        // These headers are really intended to be about third-parties so we don't need to follow them,
+-                        // but if someone has these set, it's good to assume that they would opt out if given the choice.
+-                        // So we'll just respect that preemptively.
+-                        return navigator.globalPrivacyControl === 'true' || navigator.doNotTrack === '1';
+-                    };
+-                    const setOptedOut = optedOut => {
+-                        try {
+-                            localStorage.setItem('tw:windchime_opt_out', optedOut);
+-                        } catch (e) {
+-                            // ignore
+-                        }
+-                    };
+-                    const checkbox = document.querySelector('.windchimes-optout');
+-                    checkbox.checked = !isOptedOut();
+-                    checkbox.addEventListener('change', (e) => {
+-                        setOptedOut(!e.target.checked);
+-                    });
+-                })();
+-            </script>
+-
+-            <h2>Loading projects</h2>
+-            <p>When you load a project from another website, you are subject to the privacy practices of that website. For example, when loading projects from Scratch, you are subject to the <a href="https://scratch.mit.edu/privacy_policy">Scratch privacy policy</a>. When loading projects from Scratch specifically, the project ID will also be shared with TurboWarp as part of Scratch's API does not allow direct access. We may briefly log the project ID for caching.</p>
+-
+-            <h2>Cloud variables</h2>
+-            <p>When connecting to our cloud variable servers, the project ID and username may be logged for 14 days. Data in cloud variables is public and sent to anyone else connected at the same time. Custom cloud variable servers are outside of our control.</p>
+-
+-            <h2>Extensions</h2>
+-            <p>Some extensions must communicate with external APIs to function. For example, the translate and text-to-speech extensions rely on the Scratch API, which is covered by the <a href="https://scratch.mit.edu/privacy_policy">Scratch privacy policy</a>. To improve performance, some extensions access TurboWarp's APIs instead where both the request (for example, the text being translated) and the result after forwarding to Scratch (for example, the translated version of the text) may be cached.</p>
+-            <p>Most extensions on the <a href="https://extensions.turbowarp.org/">official extension gallery</a> will ask for permission when the project attempts to use the extension to access an untrusted website, however we cannot guarantee this is 100% reliable.</p>
+-            <p>When loading a custom extension from a place other than the official gallery such as a URL or file on your computer, the editor will ask for permission to load the extension. If you approve this dialog, the extension can bypass the permission dialogs that official extensions show.</p>
+-
+-            <h2>Settings</h2>
+-            <p>Many TurboWarp websites will store settings such as <a href="https://turbowarp.org/addons">addon settings</a> or <a href="https://packager.turbowarp.org/">packager settings</a> in your browser.</p>
+-
+-            <h2>Aggregated data</h2>
+-            <p>We may log anonymous aggregated data such as how many people use a certain site per day.</p>
+-
+-            <h2>TurboWarp Desktop</h2>
+-            <p><a href="https://desktop.turbowarp.org/">TurboWarp Desktop</a> may make requests to check for updates. This can be disabled by pressing "Settings" then "Desktop Settings".</p>
+-            <p><a href="https://desktop.turbowarp.org/">TurboWarp Desktop</a> has a disabled-by-default option to enable "Rich Presence" which shares the name of the project you have open and how long it has been open with chat apps running on your computer, which may be displayed on your public profile. This can be disabled by pressing "Settings" then "Desktop Settings".</p>
+-
+-            <h2>TurboWarp Packager</h2>
+-            <p>The <a href="https://packager.turbowarp.org/">TurboWarp Packager</a> may store settings and cache large downloads such as Electron in your browser for convenience and performance.</p>
+-            <p>When packaging a project using custom extensions, the packager may access those websites to download the extensions.</p>
+-
+-            <h2>Projects generated by the TurboWarp Packager</h2>
+-            <p>Packaged projects include all scripts, costumes, and sounds to run the project. The packager tries to include all custom extensions too, but in some cases, the packaged project may need to download certain extensions each time it runs.</p>
+-            <p>Advanced features such as third-party custom extensions, custom cloud host, custom JS, and custom CSS are outside of our control.</p>
+-            <p>Note that, unlike the TurboWarp editor, custom extensions in packaged projects will not ask for permission before contacting websites.</p>
+-            <p>You are responsible for informing end users about the privacy practices of the files you distribute. Do not link to this document as your project's privacy policy as it may change in the future. You must write your own.</p>
+-
+-            <h2>TurboWarp Packager Extras</h2>
+-            <p><a href="https://github.com/TurboWarp/packager-extras/releases">TurboWarp Packager Extras</a> may make requests to check for updates.</p>
+-
+-            <h2>Contact</h2>
+-            <p>Any concerns related to privacy or any other matter should be sent to: <a href="mailto:contact@turbowarp.org">contact@turbowarp.org</a></p>
+-        </main>
+-    </body>
+-</html>
+diff --git a/webpack.config.js b/webpack.config.js
+index a504725..2223adf 100644
+--- a/webpack.config.js
++++ b/webpack.config.js
+@@ -238,7 +238,7 @@ module.exports = [
+                 chunks: ['editor'],
+                 template: 'src/playground/index.ejs',
+                 filename: 'editor.html',
+-                title: `${APP_NAME} - Run Scratch projects faster`,
++                title: `${APP_NAME} - de Scratch à pygame`,
+                 isEditor: true,
+                 ...htmlWebpackPluginCommon
+             }),
+@@ -246,14 +246,14 @@ module.exports = [
+                 chunks: ['player'],
+                 template: 'src/playground/index.ejs',
+                 filename: 'index.html',
+-                title: `${APP_NAME} - Run Scratch projects faster`,
++                title: `${APP_NAME} - de Scratch à pygame`,
+                 ...htmlWebpackPluginCommon
+             }),
+             new HtmlWebpackPlugin({
+                 chunks: ['fullscreen'],
+                 template: 'src/playground/index.ejs',
+                 filename: 'fullscreen.html',
+-                title: `${APP_NAME} - Run Scratch projects faster`,
++                title: `${APP_NAME} - de Scratch à pygame`,
+                 ...htmlWebpackPluginCommon
+             }),
+             new HtmlWebpackPlugin({
