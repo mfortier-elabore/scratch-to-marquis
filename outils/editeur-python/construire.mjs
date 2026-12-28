@@ -6,7 +6,7 @@ const commun = {bundle: true, minify: true, legalComments: 'none', target: 'es20
 const sortie = '../../web/python';
 rmSync(sortie + '/construit', {recursive: true, force: true});
 await build({
-  entryPoints: {bloc: 'src/bloc.js', projet: 'src/projet.js'},
+  entryPoints: {bloc: 'src/bloc.js', projet: 'src/projet.js', projets: 'src/projets.js'},
   outdir: sortie + '/construit', splitting: true, format: 'esm',
   loader: {'.ttf': 'file'}, chunkNames: '[name]-[hash]', ...commun
 });

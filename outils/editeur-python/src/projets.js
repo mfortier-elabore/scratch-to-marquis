@@ -1,0 +1,101 @@
+// Les jeux tout en Python : leur fichier (le même .zip que pour le RetroPie),
+// et leur copie gardée par le navigateur.
+import {unzipSync, zipSync, strToU8} from 'fflate';
+
+const SITE = new URL('../../../', import.meta.url);
+const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
+
+// Un projet : {nom, fichiers: {'casse_briques/images/x.png': octets}, origine}.
+// Son code est dans nom/nom.py; origine est le .sb3 d'avant la bascule.
+export const principal = projet => `${projet.nom}/${projet.nom}.py`;
+
+export const lireZip = octets => {
+  let contenu;
+  try {
+    contenu = unzipSync(octets);
+  } catch (e) {
+    throw new Error('Ce fichier .zip est illisible.');
+  }
+  const trouve = Object.keys(contenu).map(c => c.match(/^(.*\/)?([^/]+)\/\2\.py$/)).find(Boolean);
+  if (!trouve) throw new Error('Ce fichier .zip ne contient pas un jeu en Python de Marquis.');
+  const [, avant = '', nom] = trouve;
+  const projet = {nom, fichiers: {}, origine: null};
+  for (const [chemin, donnees] of Object.entries(contenu)) {
+    if (chemin.endsWith('/') || !chemin.startsWith(avant)) continue;
+    const c = chemin.slice(avant.length);
+    if (c === `${nom}/blocs.sb3`) projet.origine = donnees;
+    else if (c.startsWith(nom + '/') && !TEMPORAIRES.test(c)) projet.fichiers[c] = donnees;
+  }
+  return projet;
+};
+
+// Le jeu complet, avec le moteur à jour. Décompressé dans roms/ports, il est prêt.
+export const ecrireZip = async (projet, avecOrigine) => {
+  const {nom, fichiers, origine} = projet;
+  const prendre = async f => new Uint8Array(await (await fetch(new URL(f, SITE))).arrayBuffer());
+  const [moteur, lancer] = await Promise.all([prendre('moteur/marquis.py'), prendre('moteur/lancer')]);
+  const contenu = {
+    [`${nom}.sh`]: [strToU8(`#!/bin/bash\n# Lanceur RetroPie. En cas de problème : ${nom}/journal.txt\nbash "$(dirname "$0")/${nom}/lancer" ${nom}\n`), {os: 3, attrs: 0o100755 << 16}],
+    ...fichiers, [`${nom}/marquis.py`]: moteur, [`${nom}/lancer`]: lancer
+  };
+  if (avecOrigine && origine) contenu[`${nom}/blocs.sb3`] = origine;
+  return zipSync(contenu, {level: 6});
+};
+
+export const telecharger = (octets, nom, type = 'application/zip') => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([octets], {type}));
+  a.download = nom;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+
+// Traduit un .sb3 en projet Python. Le .sb3 n'est pas changé.
+export const convertir = (nomFichier, octets) => new Promise((oui, non) => {
+  const cadre = document.createElement('iframe');
+  cadre.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;border:0';
+  cadre.title = 'Traduction';
+  const finir = action => { removeEventListener('message', recevoir); cadre.remove(); action(); };
+  const recevoir = e => {
+    if (e.source !== cadre.contentWindow || e.origin !== location.origin) return;
+    const {quoi, valeur} = e.data;
+    if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: nomFichier, projet: octets, exporter: true}, location.origin);
+    if (quoi === 'erreur') finir(() => non(new Error(valeur)));
+    if (quoi === 'zip') finir(() => oui({...lireZip(valeur), origine: octets}));
+  };
+  addEventListener('message', recevoir);
+  cadre.src = new URL('web/jeu.html', SITE);
+  document.body.append(cadre);
+});
+
+// ------------------------------------------------------- gardés par le navigateur
+const base = () => new Promise((oui, non) => {
+  const r = indexedDB.open('marquis', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('projets', {keyPath: 'cle'});
+  r.onsuccess = () => oui(r.result);
+  r.onerror = () => non(r.error);
+});
+const faire = async (mode, action) => {
+  const b = await base();
+  return new Promise((oui, non) => {
+    const t = b.transaction('projets', mode), r = action(t.objectStore('projets'));
+    t.oncomplete = () => { b.close(); oui(r.result); };
+    t.onerror = t.onabort = () => { b.close(); non(t.error); };
+  });
+};
+export const garder = projet => faire('readwrite', s => s.put({...projet, date: Date.now()}));
+export const reprendre = cle => faire('readonly', s => s.get(cle));
+export const effacer = cle => faire('readwrite', s => s.delete(cle));
+export const liste = async () => (await faire('readonly', s => s.getAll()))
+  .map(({cle, nom, date}) => ({cle, nom, date})).sort((a, b) => b.date - a.date);
+// Un nouveau projet n'écrase jamais celui du même nom.
+export const ajouter = async projet => {
+  const prises = new Set((await liste()).map(p => p.cle));
+  let cle = projet.nom;
+  for (let i = 2; prises.has(cle); i++) cle = `${projet.nom} (${i})`;
+  await garder({...projet, cle});
+  return cle;
+};
+export const adresse = cle => new URL('python/#' + encodeURIComponent(cle), SITE).href;

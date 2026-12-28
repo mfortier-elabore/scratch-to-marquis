@@ -1,1 +1,231 @@
-// à venir
+// Un jeu tout en Python : le code, les images, les sons et le jeu qui roule à côté.
+import {Editeur, demander, element, pret} from './editeur.js';
+import * as projets from './projets.js';
+
+const $ = id => document.getElementById(id);
+const DEUX = n => String(n).padStart(2, '0');
+let projet = null, cadre = null, minuterie = 0;
+
+// ------------------------------------------------------------------- le code
+const editeur = new Editeur($('code'), {
+  panneau: $('panneau'),
+  surChangement: () => {
+    if (!projet) return;
+    $('garde').textContent = '';
+    clearTimeout(minuterie);
+    minuterie = setTimeout(garder, 800);
+  },
+  surErreurs: async erreurs => {
+    $('erreurs').replaceChildren(...erreurs.slice(0, 6).map(([ligne, , , grave, message]) => lien(`Ligne ${ligne} : ${message}`, ligne, grave)));
+    montrerPlan();
+  }
+});
+const lien = (texte, ligne, grave) => {
+  const b = element('button', 'lien' + (grave ? ' grave' : ''), texte);
+  b.onclick = () => editeur.allerA(ligne);
+  return b;
+};
+const garder = async () => {
+  clearTimeout(minuterie);
+  if (!projet) return;
+  projet.fichiers[projets.principal(projet)] = new TextEncoder().encode(editeur.code.replace(/\s*$/, '\n'));
+  try {
+    await projets.garder(projet);
+    const d = new Date();
+    $('garde').textContent = `Gardé dans ce navigateur à ${d.getHours()} h ${DEUX(d.getMinutes())}`;
+  } catch (e) {
+    $('garde').textContent = 'Le navigateur ne peut pas garder ce projet : utilise Enregistrer.';
+  }
+};
+const montrerPlan = async () => {
+  const plan = await demander('plan', editeur.code);
+  if (!plan) return;
+  $('plan').replaceChildren(...plan.map(([ligne, niveau, nom]) => {
+    const b = lien(nom, ligne);
+    b.classList.add('niveau' + niveau);
+    return b;
+  }));
+};
+
+// ------------------------------------------------------------ images et sons
+const montrerFichiers = () => {
+  $('fichiers').querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+  const debut = projet.nom + '/';
+  $('fichiers').replaceChildren(...Object.keys(projet.fichiers).filter(c => /\.(png|jpe?g|gif|webp|bmp|wav|ogg)$/i.test(c)).sort().map(chemin => {
+    const court = chemin.slice(debut.length), l = element('div', 'fichier');
+    const mettre = element('button', 'lien');
+    mettre.title = `Écrire "${court}" dans le code`;
+    if (!/\.(wav|ogg)$/i.test(chemin)) {
+      const i = element('img');
+      i.alt = '';
+      i.src = URL.createObjectURL(new Blob([projet.fichiers[chemin]]));
+      mettre.append(i);
+    } else mettre.append(element('span', 'note', '♪'));
+    mettre.append(court.split('/').pop());
+    mettre.onclick = () => editeur.inserer(`"${court}"`);
+    const retirer = element('button', 'lien retirer', '✕');
+    retirer.title = retirer.ariaLabel = `Retirer ${court}`;
+    retirer.onclick = () => {
+      const utile = editeur.code.includes(court) ? ' Le code s\'en sert encore.' : '';
+      if (!confirm(`Retirer ${court} du projet ?${utile}`)) return;
+      delete projet.fichiers[chemin];
+      montrerFichiers();
+      garder();
+    };
+    l.append(mettre, retirer);
+    return l;
+  }));
+};
+$('ajouter').onchange = async e => {
+  for (const f of e.target.files) {
+    const m = f.name.match(/^(.*)\.(\w+)$/), ext = m[2].toLowerCase(), son = /wav|ogg/.test(ext);
+    const nom = m[1].normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'fichier';
+    let court = `${son ? 'sons' : 'images'}/${nom}.${ext}`;
+    for (let i = 2; projet.fichiers[`${projet.nom}/${court}`]; i++) court = `${son ? 'sons' : 'images'}/${nom}_${i}.${ext}`;
+    projet.fichiers[`${projet.nom}/${court}`] = new Uint8Array(await f.arrayBuffer());
+    if (son) editeur.inserer(`"${nom}": "${court}"`);
+    else {
+      const image = await createImageBitmap(f);
+      editeur.inserer(`Costume("${nom}", "${court}", centre=(${image.width / 2}, ${image.height / 2})),`);
+    }
+  }
+  e.target.value = '';
+  montrerFichiers();
+  garder();
+};
+
+// -------------------------------------------------------------------- le jeu
+const etat = texte => { $('etat').textContent = texte; $('etat').hidden = !texte; };
+const arreter = () => {
+  if (cadre) cadre.remove();
+  cadre = null;
+  $('arreter').disabled = true;
+  etat('Appuie sur Jouer (F5).');
+};
+const jouer = async () => {
+  if (!projet) return;
+  await garder();
+  if (cadre) cadre.remove();
+  $('sortie').replaceChildren();
+  $('arreter').disabled = false;
+  etat('Chargement…');
+  cadre = element('iframe');
+  cadre.title = 'Jeu';
+  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.src = '../web/jeu.html';
+  $('scene').prepend(cadre);
+};
+const ecrire = (texte, classe) => {
+  const colle = $('sortie').scrollHeight - $('sortie').scrollTop - $('sortie').clientHeight < 30;
+  $('sortie').append(element('div', classe, texte));
+  while ($('sortie').childElementCount > 300) $('sortie').firstChild.remove();
+  if (colle) $('sortie').scrollTop = $('sortie').scrollHeight;
+};
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !cadre || e.source !== cadre.contentWindow) return;
+  const {quoi, valeur, ligne} = e.data;
+  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, fichiers: projet.fichiers, principal: projets.principal(projet)}, location.origin);
+  if (quoi === 'etat') etat(valeur);
+  if (quoi === 'pret') { etat(''); cadre.focus(); }
+  if (quoi === 'fini') etat('Partie terminée.');
+  if (quoi === 'sortie') ecrire(valeur);
+  if (quoi === 'erreur') {
+    etat('Le jeu s\'est arrêté.\n' + valeur);
+    ecrire(valeur, 'grave');
+    if (ligne) editeur.allerA(ligne, valeur);
+  }
+});
+
+// ------------------------------------------------------------ ouvrir, enregistrer
+const montrer = p => {
+  projet = p;
+  arreter();
+  document.title = `${p.cle} en Python`;
+  $('nom').textContent = p.cle;
+  $('origine').hidden = !p.origine;
+  $('accueil').hidden = true;
+  $('atelier').hidden = false;
+  history.replaceState(null, '', '#' + encodeURIComponent(p.cle));
+  editeur.ouvrir(new TextDecoder().decode(p.fichiers[projets.principal(p)]).replace(/\r\n/g, '\n'));
+  montrerFichiers();
+  montrerPlan();
+};
+const accueil = async message => {
+  if (projet) await garder();
+  projet = null;
+  arreter();
+  document.title = 'Marquis en Python';
+  history.replaceState(null, '', location.pathname);
+  $('message').textContent = message || '';
+  $('atelier').hidden = true;
+  $('accueil').hidden = false;
+  const gardes = await projets.liste().catch(() => []);
+  $('recents').hidden = !gardes.length;
+  $('gardes').replaceChildren(...gardes.map(g => {
+    const l = element('div', 'garde'), b = element('button', '', g.cle), x = element('button', 'lien retirer', '✕');
+    b.onclick = async () => montrer(await projets.reprendre(g.cle));
+    x.title = x.ariaLabel = `Effacer ${g.cle}`;
+    x.onclick = async () => {
+      if (!confirm(`Effacer « ${g.cle} » de ce navigateur ? S'il n'a pas été enregistré en fichier, il sera perdu.`)) return;
+      await projets.effacer(g.cle);
+      accueil();
+    };
+    l.append(b, element('span', '', new Date(g.date).toLocaleString('fr-CA', {dateStyle: 'medium', timeStyle: 'short'})), x);
+    return l;
+  }));
+};
+const ouvrir = async (nom, octets) => {
+  try {
+    if (projet) await garder();
+    $('message').textContent = 'Ouverture…';
+    const p = /\.sb3$/i.test(nom) ? await projets.convertir(nom, octets) : projets.lireZip(octets);
+    montrer(await projets.reprendre(await projets.ajouter(p)));
+  } catch (e) {
+    accueil(e.message);
+  }
+};
+const choisi = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) ouvrir(f.name, new Uint8Array(await f.arrayBuffer()));
+};
+const enregistrer = async () => {
+  await garder();
+  projets.telecharger(await projets.ecrireZip(projet, true), `${projet.cle} en Python.zip`);
+};
+$('ouvrir').onchange = choisi;
+$('fermer').onclick = () => accueil();
+$('enregistrer').onclick = enregistrer;
+$('jouer').onclick = jouer;
+$('arreter').onclick = () => { arreter(); editeur.monaco.focus(); };
+$('plein').onclick = () => cadre && $('scene').requestFullscreen().then(() => cadre.focus());
+$('origine').onclick = () => projets.telecharger(projet.origine, `${projet.cle}.sb3`, 'application/octet-stream');
+$('pi').onclick = async () => {
+  await garder();
+  projets.telecharger(await projets.ecrireZip(projet), `${projet.cle} pour RetroPie.zip`);
+  ecrire('Pour le RetroPie : décompresse le fichier dans retropie/roms/ports sur ta clé USB, branche-la dans le Pi, puis redémarre EmulationStation.');
+};
+for (const b of document.querySelectorAll('[data-exemple]')) {
+  b.onclick = async () => ouvrir(b.dataset.exemple.split('/').pop(), new Uint8Array(await (await fetch(b.dataset.exemple)).arrayBuffer()));
+}
+editeur.raccourci('Ctrl+S', enregistrer);
+editeur.raccourci('F5', jouer);
+addEventListener('keydown', e => {
+  if (!projet) return;
+  if (e.key === 'F5') { e.preventDefault(); jouer(); }
+  if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enregistrer(); }
+});
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f && /\.(zip|sb3)$/i.test(f.name)) ouvrir(f.name, new Uint8Array(await f.arrayBuffer()));
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) garder(); });
+pret.then(oui => { $('aide').textContent = oui ? '' : 'L\'aide n\'a pas pu charger. Le code reste utilisable.'; });
+
+(async () => {
+  const cle = decodeURIComponent(location.hash.slice(1));
+  const p = cle && await projets.reprendre(cle).catch(() => null);
+  if (p) montrer(p); else accueil();
+})();

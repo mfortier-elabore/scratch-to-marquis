@@ -47,6 +47,7 @@
   <div class="barre">
     <a class="ouvrir" href="editeur/editor.html">Créer un jeu en blocs</a>
     <label class="ouvrir second">Jouer un fichier .sb3<input type="file" id="fichier" accept=".sb3"></label>
+    <a class="ouvrir second" href="python/">Écrire en Python</a>
     <span>ou essayer</span>
     <button data-exemple="exemples/canons/canons.sb3">Canons</button>
     <button data-exemple="exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
@@ -58,6 +59,7 @@
     <button id="plein" disabled>Plein écran</button>
     <button id="pi" disabled>Télécharger pour le RetroPie</button>
     <button id="blocs" hidden>Voir les blocs</button>
+    <button id="versPython" disabled>Continuer en Python</button>
   </div>
   <p id="touches" hidden></p>
   <details id="code" hidden>
@@ -76,7 +78,7 @@ const TOUCHES = {
 let projet = null, cadre = null;
 
 const etat = texte => { $('etat').textContent = texte || ''; $('etat').hidden = !texte; };
-const actifs = oui => { for (const id of ['recommencer', 'plein', 'pi']) $(id).disabled = !oui; };
+const actifs = oui => { for (const id of ['recommencer', 'plein', 'pi', 'versPython']) $(id).disabled = !oui; };
 
 // Une page neuve pour chaque partie.
 const jouer = () => {
@@ -133,6 +135,11 @@ for (const b of document.querySelectorAll('[data-exemple]')) {
 }
 $('blocs').addEventListener('click', () => {
   location.href = 'editeur/editor.html?project_url=' + encodeURIComponent(new URL(projet.exemple, location.href).href);
+});
+$('versPython').addEventListener('click', async () => {
+  $('versPython').disabled = true;
+  const projets = await import('./web/python/construit/projets.js');
+  location.href = projets.adresse(await projets.ajouter(await projets.convertir(projet.nom, projet.octets)));
 });
 $('recommencer').addEventListener('click', jouer);
 $('plein').addEventListener('click', () => $('scene').requestFullscreen().then(() => cadre.focus()));

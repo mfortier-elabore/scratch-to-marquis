@@ -281,8 +281,9 @@ def disponible(ctx, code, ligne=1):
     """Ce que la colonne « Disponible ici » montre."""
     t = Texte(code, ctx)
     classe = t.classe(t.haut + ligne)
-    haut = t.tout.split("\n")[:t.haut + 1]
-    tete = next((l for l in reversed(haut) if re.match(r"    def ", l)), "") if ctx.get("avant") else ""
+    haut = t.tout.split("\n")[:t.haut + ligne]
+    tete = next((l for l in reversed(haut) if re.match(r"    def |class ", l)), "")
+    tete = "" if tete.startswith("class ") else tete
     params = [p.strip() for p in re.sub(r".*?\(self,?|\)\s*:.*", "", tete).split(",") if p.strip()] if "(self, " in tete else []
     # Les noms donnés plus haut dans le même script.
     corps = haut[len(haut) - 1 - haut[::-1].index(tete):] if tete else []

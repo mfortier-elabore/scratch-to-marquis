@@ -61,6 +61,20 @@ def pour_le_pi():
     return tampon.getvalue()
 `;
 
+const FRANCAIS = [
+  [/^AttributeError: '(.+?)' object has no attribute '(.+?)'.*/, "$1 n'a pas de « $2 »"],
+  [/^NameError: name '(.+?)' is not defined.*/, "« $1 » n'existe pas"],
+  [/^UnboundLocalError: .*'(.+?)'.*/, "« $1 » est lu avant d'avoir une valeur"],
+  [/^ZeroDivisionError.*/, 'division par zéro'],
+  [/^IndexError: list index out of range.*/, 'cette liste n\'a pas autant d\'éléments (le premier est le numéro 0)'],
+  [/^KeyError: (.*)/, '$1 n\'est pas dans ce dictionnaire'],
+  [/^ModuleNotFoundError: No module named '(.+?)'.*/, "la bibliothèque « $1 » n'est pas installée ici"],
+  [/^RecursionError.*/, 'une fonction s\'appelle elle-même sans fin'],
+  [/^TypeError: (?:.*\.)?(\w+)\(\) missing \d+ required positional arguments?: (.*)/, 'il manque $2 entre les parenthèses de $1'],
+  [/^TypeError: '(\w+)' object is not (?:an iterator|iterable).*/, 'on ne peut pas parcourir ceci (type $1); s\'il y a « yield from », enlève-le'],
+  [/^TypeError: unsupported operand type\(s\) for (.+?): '(\w+)' and '(\w+)'.*/, '$1 ne marche pas entre $2 et $3']
+];
+
 // Ce que Python dit d'une erreur, et la ligne du jeu où elle est arrivée.
 const erreur = e => {
   const t = String(e.message || e).trim();
@@ -70,6 +84,9 @@ const erreur = e => {
   const ligne = lignes.length ? +lignes[lignes.length - 1][1] : 0;
   let quoi = t.split('\n').pop();
   if (/^KeyboardInterrupt/.test(quoi)) quoi = 'Une boucle tourne sans jamais laisser passer une image. Mets un « yield » dedans.';
+  else for (const [modele, texte] of FRANCAIS) {
+    if (modele.test(quoi)) { quoi = quoi.replace(modele, texte); break; }
+  }
   parent.postMessage({quoi: 'erreur', valeur: (ligne ? `Ligne ${ligne} : ` : '') + quoi, ligne, detail: t}, location.origin);
 };
 

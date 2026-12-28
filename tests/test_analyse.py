@@ -8,7 +8,10 @@ import zipfile
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(RACINE, "web"), os.path.join(RACINE, "exemples")]
-import analyse
+try:
+    import analyse
+except ImportError:
+    raise unittest.SkipTest("pip install jedi pyflakes")
 from blocs import *
 
 LIBRE = {"avant": "", "apres": "", "retrait": 0}
@@ -113,6 +116,7 @@ class Ecrire(unittest.TestCase):
         code = self.ctx["avant"] + " " * 12 + "pass" + self.ctx["apres"]
         self.assertEqual(analyse.erreurs(LIBRE, code), [])
         self.assertIn((0, "Héros"), [(n, t) for _, n, t in analyse.plan(code)])
+        self.assertEqual([g["nom"] for g in analyse.disponible(LIBRE, code, code.split("\n").index("    def sauter_de(self, hauteur):") + 2)][0], "Reçu par ce bloc")
         ligne = code.split("\n").index(" " * 12 + "pass") + 1
         self.assertIn("énergie", [c["nom"] for c in analyse.completer(LIBRE, code.replace(" " * 12 + "pass", " " * 12 + "self."), ligne, 18)])
 

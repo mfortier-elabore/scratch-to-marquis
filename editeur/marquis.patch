@@ -1,9 +1,9 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 0000000..a1cc310
+index 0000000..b342f40
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,205 @@
 +// Marquis : joue le projet en pygame, ou l'exporte pour le RetroPie.
 +import React from 'react';
 +import PropTypes from 'prop-types';
@@ -30,13 +30,18 @@ index 0000000..a1cc310
 +    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 +};
 +
++// Un exemple ouvert par son adresse garde le nom de son fichier.
++const nomDuFichier = titre => {
++    const adresse = new URLSearchParams(location.search).get('project_url');
++    const exemple = adresse && /^(Projet|Project|)$/.test(titre || '') ? adresse.split('/').pop()
++        .replace(/\.sb3$/, '') : '';
++    return `${exemple || (titre || '').trim() || 'mon jeu'}.sb3`;
++};
++
 +// quoi : « jouer » ou « pi ». Une page neuve, donc un Python neuf, chaque fois.
 +const ouvrir = async (vm, titre, quoi) => {
 +    vm.stopAll();
-+    // Un exemple ouvert par son adresse garde le nom de son fichier.
-+    const adresse = new URLSearchParams(location.search).get('project_url');
-+    const exemple = adresse && /^(Projet|Project|)$/.test(titre || '') ? adresse.split('/').pop().replace(/\.sb3$/, '') : '';
-+    const nom = `${exemple || (titre || '').trim() || 'mon jeu'}.sb3`;
++    const nom = nomDuFichier(titre);
 +    const projet = new Uint8Array(await vm.saveProjectSb3('arraybuffer'));
 +
 +    const fond = element('dialog', 'padding:0;border:0;border-radius:12px;background:#1c1820;color:#fff;' +
@@ -116,11 +121,57 @@ index 0000000..a1cc310
 +    fond.showModal();
 +};
 +
++// À sens unique : le jeu continue en Python, le projet en blocs reste tel quel.
++const passerEnPython = (vm, titre) => {
++    const nom = nomDuFichier(titre);
++    const fond = element('dialog', 'border:0;border-radius:12px;padding:24px;max-width:520px;' +
++        'background:#fff;color:#2a2130;font:16px/1.5 system-ui,sans-serif');
++    const texte = element('p', 'margin:12px 0 20px;white-space:pre-wrap',
++        'Tout ton jeu est traduit en Python et tu continues dans un éditeur de code, avec le jeu à côté.\n\n' +
++        'C\'est à sens unique : ce que tu écris en Python ne revient pas dans les blocs. ' +
++        `Une copie de tes blocs (${nom}) est d'abord téléchargée.`);
++    texte.setAttribute('role', 'status');
++    const style = 'font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #7a3b69;cursor:pointer;text-decoration:none;display:inline-block';
++    const non = element('button', `${style};background:#fff;color:#7a3b69`, 'Annuler');
++    const oui = element('button', `${style};background:#7a3b69;color:#fff;font-weight:600`, 'Passer en Python');
++    const boutons = element('div', 'display:flex;gap:10px;justify-content:flex-end');
++    boutons.append(non, oui);
++    fond.append(element('strong', 'font-size:20px', 'Passer en Python'), texte, boutons);
++    fond.addEventListener('keydown', e => e.stopPropagation());
++    fond.addEventListener('close', () => fond.remove());
++    non.onclick = () => fond.close();
++    oui.onclick = async () => {
++        oui.disabled = true;
++        texte.textContent = 'Traduction en Python…';
++        try {
++            const projets = await import(/* webpackIgnore: true */ new URL('../web/python/construit/projets.js', location.href).href);
++            const blocs = new Uint8Array(await vm.saveProjectSb3('arraybuffer'));
++            const projet = await projets.convertir(nom, blocs);
++            projets.telecharger(blocs, nom, 'application/x.scratch.sb3');
++            const lien = element('a', `${style};background:#7a3b69;color:#fff;font-weight:600`, 'Ouvrir en Python');
++            lien.href = projets.adresse(await projets.ajouter(projet));
++            lien.target = '_blank';
++            lien.onclick = () => fond.close();
++            texte.textContent = `C'est prêt. Tes blocs sont dans ${nom}, avec tes téléchargements.`;
++            non.textContent = 'Fermer';
++            oui.replaceWith(lien);
++            lien.focus();
++        } catch (e) {
++            texte.textContent = `Le jeu ne peut pas être traduit.\n\n${e.message}`;
++            non.textContent = 'Fermer';
++            oui.remove();
++        }
++    };
++    document.body.append(fond);
++    fond.showModal();
++};
++
 +class MarquisBoutons extends React.Component {
 +    constructor (props) {
 +        super(props);
 +        this.jouer = () => ouvrir(this.props.vm, this.props.titre, 'jouer');
 +        this.exporter = () => ouvrir(this.props.vm, this.props.titre, 'pi');
++        this.python = () => passerEnPython(this.props.vm, this.props.titre);
 +    }
 +    componentDidMount () {
 +        // Le moteur de Scratch ne sait pas rouler du Python : dès qu'il y en a,
@@ -143,6 +194,10 @@ index 0000000..a1cc310
 +                    className={styles.feedbackButton}
 +                    onClick={this.exporter}
 +                >{'RetroPie'}</Button>
++                <Button
++                    className={styles.feedbackButton}
++                    onClick={this.python}
++                >{'Passer en Python'}</Button>
 +            </div>
 +        );
 +    }
@@ -168,7 +223,7 @@ index 444e77c..fcefe62 100644
  }
  
 diff --git a/src/components/menu-bar/menu-bar.jsx b/src/components/menu-bar/menu-bar.jsx
-index 46652e1..b7843d1 100644
+index 46652e1..713aba5 100644
 --- a/src/components/menu-bar/menu-bar.jsx
 +++ b/src/components/menu-bar/menu-bar.jsx
 @@ -32,6 +32,7 @@ import ChangeUsername from '../../containers/tw-change-username.jsx';
@@ -179,7 +234,29 @@ index 46652e1..b7843d1 100644
  
  import {openTipsLibrary, openSettingsModal, openRestorePointModal} from '../../reducers/modals';
  import {setPlayer} from '../../reducers/mode';
-@@ -986,26 +987,12 @@ class MenuBar extends React.Component {
+@@ -961,20 +962,7 @@ class MenuBar extends React.Component {
+                     )}
+                     <div className={classNames(styles.menuBarItem, styles.communityButtonWrapper)}>
+                         {this.props.enableCommunity ? (
+-                            (this.props.isShowingProject || this.props.isUpdating) && (
+-                                <ProjectWatcher onDoneUpdating={this.props.onSeeCommunity}>
+-                                    {
+-                                        waitForUpdate => (
+-                                            <CommunityButton
+-                                                className={styles.menuBarButton}
+-                                                onClick={() => {
+-                                                    this.handleClickSeeCommunity(waitForUpdate);
+-                                                }}
+-                                            />
+-                                        )
+-                                    }
+-                                </ProjectWatcher>
+-                            )
++                            null // Marquis : pas de page de projet, la place sert à nos boutons
+                         ) : (this.props.showComingSoon ? (
+                             <MenuBarItemTooltip id="community-button">
+                                 <CommunityButton className={styles.menuBarButton} />
+@@ -986,26 +974,12 @@ class MenuBar extends React.Component {
                              />
                          ) : []))}
                      </div>

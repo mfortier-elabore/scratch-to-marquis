@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marquis en Python</title>
+<link rel="stylesheet" href="../web/python/construit/projet.css">
+<link rel="stylesheet" href="../web/python/commun.css">
+<style>
+  #atelier { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / 210px minmax(0, 1fr) minmax(300px, 34%); }
+  .barre { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--trait); }
+  .barre > div { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: baseline; overflow: hidden; white-space: nowrap; }
+  #garde, #aide { color: var(--doux); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .gauche { overflow: auto; padding: 8px; border-right: 1px solid var(--trait); }
+  h2 { font-size: 13px; margin: 12px 4px 4px; color: var(--doux); }
+  h2:first-child { margin-top: 0; }
+  .lien { display: block; border: 0; background: none; padding: 3px 6px; border-radius: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .lien:hover { background: var(--carte); }
+  .niveau0 { font-weight: 600; margin-top: 4px; }
+  .niveau1 { padding-left: 18px; font-size: 14px; color: var(--doux); }
+  .fichier { display: flex; align-items: center; }
+  .fichier .lien:first-child { flex: 1; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .fichier img { width: 28px; height: 28px; object-fit: contain; flex: none; }
+  .note { width: 28px; text-align: center; }
+  .retirer { color: var(--doux); }
+  .bouton { display: inline-block; }
+  .bouton input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .petit { font-size: 13px; padding: 4px 10px; margin: 6px 4px; }
+  .droite { display: grid; grid-template-rows: auto auto minmax(60px, 22%) minmax(0, 1fr); min-height: 0; border-left: 1px solid var(--trait); }
+  #scene { position: relative; aspect-ratio: 4 / 3; max-height: 46vh; width: 100%; background: #000; }
+  #scene iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #scene:fullscreen { max-height: none; }
+  #etat { position: absolute; inset: 0; display: grid; place-content: center; padding: 16px; color: #fff; background: #000; text-align: center; white-space: pre-wrap; overflow: auto; }
+  .boutons { display: flex; gap: 8px; padding: 8px; }
+  #journal { overflow: auto; border-top: 1px solid var(--trait); padding: 4px; }
+  #sortie { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; padding: 0 6px; }
+  .grave { color: var(--grave); }
+  #panneau { border-top: 1px solid var(--trait); }
+  #accueil { max-width: 720px; margin: 0 auto; padding: 32px 16px; height: 100%; overflow: auto; }
+  #accueil h1 { margin: 0 0 4px; }
+  #accueil p { color: var(--doux); margin: 4px 0 16px; }
+  #accueil h2 { font-size: 16px; color: var(--encre); margin: 24px 0 8px; }
+  #accueil a { color: var(--prune); }
+  .garde { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
+  .garde span { color: var(--doux); font-size: 14px; }
+  #message { color: var(--grave); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="accueil" hidden>
+  <h1>Marquis en Python</h1>
+  <p>Continue en Python un jeu commencé en blocs. Le code et le jeu sont côte à côte. On ne peut pas revenir du Python aux blocs, mais ton projet en blocs n'est pas touché.</p>
+  <label class="bouton">Ouvrir un projet .zip ou .sb3<input type="file" id="ouvrir" accept=".zip,.sb3"></label>
+  <p id="message" role="status"></p>
+  <div id="recents"><h2>Gardés dans ce navigateur</h2><div id="gardes"></div></div>
+  <h2>Partir d'un exemple</h2>
+  <button data-exemple="../exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
+  <button data-exemple="../exemples/pong/pong.sb3">Pong</button>
+  <button data-exemple="../exemples/canons/canons.sb3">Canons</button>
+  <p style="margin-top:24px"><a href="../editeur/editor.html">Créer un jeu en blocs</a></p>
+</div>
+<div id="atelier" hidden>
+  <header class="barre">
+    <button id="fermer" title="Mes projets en Python">Projets</button>
+    <div><strong id="nom"></strong><span id="garde" role="status"></span><span id="aide">L'aide se charge…</span></div>
+    <button id="origine" title="Télécharger le projet en blocs d'avant le passage en Python">Blocs d'origine</button>
+    <button id="enregistrer" title="Ctrl+S">Enregistrer</button>
+    <button id="pi">RetroPie</button>
+  </header>
+  <nav class="gauche" aria-label="Le projet">
+    <h2>Sprites et scripts</h2>
+    <div id="plan"></div>
+    <h2>Images et sons</h2>
+    <div id="fichiers"></div>
+    <label class="bouton petit">Ajouter…<input type="file" id="ajouter" multiple accept=".png,.jpg,.jpeg,.gif,.webp,.bmp,.wav,.ogg"></label>
+  </nav>
+  <main id="code"></main>
+  <aside class="droite">
+    <div id="scene"><div id="etat" role="status"></div></div>
+    <div class="boutons">
+      <button id="jouer" class="principal" title="F5">Jouer</button>
+      <button id="arreter" disabled>Arrêter</button>
+      <button id="plein">Plein écran</button>
+    </div>
+    <div id="journal" aria-label="Messages"><div id="erreurs"></div><div id="sortie" role="log"></div></div>
+    <div id="panneau" class="panneau" aria-label="Disponible ici"></div>
+  </aside>
+</div>
+<script type="module" src="../web/python/construit/projet.js"></script>
+</body>
+</html>

@@ -64,6 +64,14 @@ Trois blocs Marquis contiennent du Python : **Python** (à empiler), **valeur Py
 - Un commentaire à la première ligne devient le titre du bloc.
 - Le Python roule seulement en pygame. Dès qu'un projet en contient, le drapeau vert de l'éditeur le joue en pygame.
 
+## Continuer tout en Python
+
+Dans l'éditeur de blocs, **Passer en Python** traduit le jeu entier et l'ouvre dans [l'éditeur Python](https://mfortier-elabore.github.io/scratch-to-marquis/python/) : le code au centre, le jeu à côté, les sprites, les images et les sons à gauche. C'est à sens unique : une copie du projet en blocs est téléchargée avant.
+
+- **Jouer** (F5) lance le jeu. Une erreur mène à sa ligne, et `print(...)` écrit sous le jeu.
+- Le navigateur garde le projet au fur et à mesure. **Enregistrer** (Ctrl+S) le télécharge en `.zip`, qui se rouvre depuis la même page et contient aussi les blocs d'origine.
+- **RetroPie** télécharge le jeu prêt pour `roms/ports`.
+
 ## Jouer à la manette un projet fait pour le clavier
 
 Rien à changer : la traduction associe les touches du projet aux manettes. Les flèches vont aux directions, les autres touches aux boutons A, B, X, Y, Start et Select, de la plus utilisée à la moins utilisée. Si un sprite obéit aux flèches et un autre à W, A, S, D, chacun a sa manette. Sinon, toutes les manettes jouent pour le même joueur.
