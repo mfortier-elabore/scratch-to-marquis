@@ -980,11 +980,14 @@ def son_simple(donnees):
 
 
 def convertir_son(donnees):
+    # Dans un navigateur, fermer puis rouvrir le son abîme la mémoire : on garde le même.
+    navigateur = sys.platform == "emscripten"
     ancien = os.environ.get("SDL_AUDIODRIVER")
-    if sys.platform != "emscripten":  # un navigateur n'a que son propre pilote
+    if not navigateur:
         os.environ["SDL_AUDIODRIVER"] = "dummy"  # pas besoin de haut-parleurs pour convertir
     try:
-        pygame.mixer.quit()
+        if not navigateur:
+            pygame.mixer.quit()
         pygame.mixer.init(22050, -16, 1)
         taux, _, canaux = pygame.mixer.get_init()
         sortie = io.BytesIO()
@@ -995,11 +998,11 @@ def convertir_son(donnees):
             w.writeframes(par_un_fichier(pygame.mixer.Sound, donnees, ".mp3" if donnees[:4] != b"RIFF" else ".wav").get_raw())
         return sortie.getvalue()
     finally:
-        pygame.mixer.quit()
-        if ancien is None:
+        if not navigateur:
+            pygame.mixer.quit()
             os.environ.pop("SDL_AUDIODRIVER", None)
-        else:
-            os.environ["SDL_AUDIODRIVER"] = ancien
+            if ancien is not None:
+                os.environ["SDL_AUDIODRIVER"] = ancien
 
 
 def taille_svg(donnees, echelle=1):
