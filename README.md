@@ -2,7 +2,7 @@
 
 Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou un RetroPie.
 
-État : **étape 2**. Tous les blocs de base de Scratch sont traduits : mouvement, apparence, sons, événements, clones, capteurs, opérateurs, variables, listes, blocs personnalisés, plus les extensions Stylo et Manette (Gamepad). Un bloc d'une autre extension (musique, vidéo, synthèse vocale) arrête la traduction avec son nom.
+État : **étape 2**. Tous les blocs de base de Scratch sont traduits : mouvement, apparence, sons, événements, clones, capteurs, opérateurs, variables, listes, blocs personnalisés, plus les extensions Stylo et Manette (Gamepad). Il manque le volume du micro. Ce bloc et ceux des autres extensions (musique, vidéo, synthèse vocale) arrêtent la traduction, qui donne leur nom.
 
 ## Essayer
 
