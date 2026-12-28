@@ -8,16 +8,20 @@ arrête tout avec un message clair : rien n'est ignoré en silence.
 """
 
 import argparse
+import builtins
 import io
 import json
 import keyword
+import math
 import os
 import re
 import shutil
 import subprocess
 import sys
 import unicodedata
+import wave
 import zipfile
+from xml.etree import ElementTree
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOTEUR = os.path.join(RACINE, "moteur", "marquis.py")
@@ -43,8 +47,9 @@ class Code:
     """Un bout d'expression Python, son type (nombre, texte, booleen, inconnu)
     et sa priorité."""
 
-    def __init__(self, texte, type="inconnu", priorite=ATOME, compare=None):
+    def __init__(self, texte, type="inconnu", priorite=ATOME, compare=None, valeur=None):
         self.texte, self.type, self.priorite, self.compare = texte, type, priorite, compare
+        self.valeur = valeur  # le texte d'origine, s'il est écrit directement
 
     def dans(self, priorite):
         return self.texte if self.priorite >= priorite else "(%s)" % self.texte
@@ -73,12 +78,14 @@ def litteral(v):
     """Un nombre écrit normalement devient un nombre, le reste reste du texte."""
     if isinstance(v, bool):
         return Code(str(v), "booleen")
+    if v is None or v != v or v in (math.inf, -math.inf):
+        return Code('nombre("%s")' % ("" if v is None or v != v else "Infinity" if v > 0 else "-Infinity"), "nombre")
     if isinstance(v, (int, float)):
         return Code(repr(v), "nombre", ATOME if v >= 0 else MOINS)
-    if re.fullmatch(r"-?(0|[1-9]\d*)(\.\d+)?", v):
+    if re.fullmatch(r"-?(0|[1-9]\d*)(\.\d*[1-9])?", v) and v != "-0":
         n = float(v) if "." in v else int(v)
         return Code(repr(n), "nombre", ATOME if n >= 0 else MOINS)
-    return Code(json.dumps(v, ensure_ascii=False), "texte")
+    return Code(json.dumps(v, ensure_ascii=False), "texte", valeur=v)
 
 
 class Projet:
@@ -100,9 +107,10 @@ class Projet:
     def _nommer(self):
         """Choisit les noms Python et déduit le type des variables."""
         classes = set(marquis.__all__) | {"jeu"}
-        self.variables, self.types = {}, {}
-        self.cibles = [Cible(self, c, classes) for c in
-                       sorted(self.json["targets"], key=lambda c: c["layerOrder"])]
+        self.variables, self.types, self.cibles = {}, {}, []
+        self.pris_jeu = set(dir(marquis.Jeu()))
+        for c in sorted(self.json["targets"], key=lambda c: (not c["isStage"], c["layerOrder"])):
+            self.cibles.append(Cible(self, c, classes))
         # On part de « tout est nombre » et on retire ce qui ne l'est pas,
         # jusqu'à ce que plus rien ne change.
         change = True
@@ -120,24 +128,85 @@ class Projet:
 
     def python(self):
         r = self.reglages
-        cloture = r["runtimeOptions"].get("fencing", True)
+        o = dict({"fencing": True, "miscLimits": True, "maxClones": 300}, **r["runtimeOptions"])
+        options = "" if o["fencing"] else ", cloture=False"
+        options += "" if o["miscLimits"] else ", limites=False"
+        if o["maxClones"] != 300:
+            n = o["maxClones"]
+            options += ", clones_max=%d" % (min(n, 10 ** 9) if n is not None else 10 ** 9)
+        if any(c.utilise(*SOURIS_UTILE) or c.json.get("draggable") or b"_mouse_" in json.dumps(c.blocs).encode()
+               for c in self.cibles):
+            options += ", souris=True"
         lignes = ['"""%s, traduit depuis les blocs par Marquis."""' % self.nom, "",
                   "from marquis import *", "",
                   "jeu = Jeu(%s, largeur=%d, hauteur=%d, images_par_seconde=%d%s)" % (
-                      litteral(self.nom).texte, r["width"], r["height"], r["framerate"] or 60,
-                      "" if cloture else ", cloture=False")]
-        globales = self.cibles[0].json["variables"]
+                      litteral_texte(self.nom), r["width"], r["height"], r["framerate"] or 60, options)]
+        globales = self.cibles[0].declarations()
         if globales:
-            lignes += ["", "# Variables pour tous les sprites"]
-            lignes += ["%s = %s" % (self.variables[i], litteral(v[1]).texte) for i, v in globales.items()]
+            lignes += ["", "# Variables pour tous les sprites"] + globales
+        gardees = [self.variables[self.cibles[0].classe, "variables", i][4:]
+                   for i, v in self.cibles[0].json["variables"].items() if v[2:3] == [True] or v[0].startswith("☁")]
+        if gardees:
+            lignes += ["", "# Les variables nuage gardent leur valeur d'une partie à l'autre"]
+            lignes += ["jeu.conserver(%s)" % ", ".join(litteral_texte(n) for n in gardees)]
         for c in self.cibles:
             lignes += ["", ""] + c.python()
+        lignes += self._afficheurs()
         lignes += ["", "", 'if __name__ == "__main__":',
                    "    jeu.lancer([%s], __file__)" % ", ".join(c.classe for c in self.cibles)]
         if self.problemes:
             raise ErreurTraduction("Je ne sais pas encore traduire :\n" + "\n".join(
                 "  - " + p for p in dict.fromkeys(self.problemes)))
         return "\n".join(lignes) + "\n"
+
+    def _afficheurs(self):
+        """Les variables et les listes montrées à l'écran."""
+        faits = {}
+        for m in self.json.get("monitors", []):
+            sprite = m.get("spriteName")
+            c = next((c for c in self.cibles if c.nom == sprite), self.cibles[0]) if sprite else self.cibles[0]
+            champ = [(m.get("params") or {}).get("LIST" if m["mode"] == "list" else "VARIABLE", ""), m["id"]]
+            if m["opcode"] in ("data_variable", "data_listcontents"):
+                genre = "lists" if m["mode"] == "list" else "variables"
+                cle = c.cle(genre, *champ)
+                if cle is None:
+                    continue
+                nom, valeur = c.etiquette(champ, genre), self.variables[cle]
+            elif m["opcode"] in VALEURS and "{" not in VALEURS[m["opcode"]][0]:
+                nom, valeur = AFFICHES.get(m["opcode"], m["opcode"]), VALEURS[m["opcode"]][0]
+                if sprite:
+                    nom = "%s: %s" % (sprite, nom)
+                if m["opcode"] == "sensing_timer":
+                    valeur = "round(jeu.chrono, 3)"
+            else:
+                if m.get("visible"):
+                    self.problemes.append("valeur affichée à l'écran (%s)" % m["opcode"])
+                continue
+            options = "" if m.get("visible") else ", visible=False"
+            if m["mode"] == "large":
+                options += ", grand=True"
+            if m["mode"] == "list":
+                options += ", taille=(%d, %d)" % (m.get("width") or 100, m.get("height") or 200)
+            faits[nom] = (valeur, c, 5 if m.get("x") is None else m["x"],
+                          5 if m.get("y") is None else m["y"], options)
+        for c in self.cibles:
+            for genre, champ, ops in (("variables", "VARIABLE", ("data_showvariable", "data_hidevariable")),
+                                      ("lists", "LIST", ("data_showlist", "data_hidelist"))):
+                for b in c.utilise(*ops):
+                    f = b["fields"][champ]
+                    y = 5 + 27 * len(faits)
+                    faits.setdefault(c.etiquette(f, genre), (
+                        self.variables[c.cle(genre, *f)], c, 5, y, ", visible=False"))
+        # Une variable jamais montrée n'a pas besoin d'afficheur.
+        montrables = {c.etiquette(b["fields"][f], g) for c in self.cibles for op, g, f in (
+            ("data_showvariable", "variables", "VARIABLE"), ("data_showlist", "lists", "LIST")) for b in c.utilise(op)}
+        faits = {n: f for n, f in faits.items() if "visible=False" not in f[4] or n in montrables}
+        if not faits:
+            return []
+        return ["", "", "jeu.afficheurs = ["] + [
+            "    Afficheur(%s, lambda: %s, x=%d, y=%d%s)," % (
+                litteral_texte(n), v.replace("self.", "jeu.sprite(%s)." % litteral_texte(c.nom)), x, y, o)
+            for n, (v, c, x, y, o) in faits.items()] + ["]"]
 
     def exporter(self, sortie):
         code = self.python()  # d'abord : rien n'est écrit si la traduction échoue
@@ -182,6 +251,74 @@ def ecrire(chemin, texte):
         f.write(texte)
 
 
+# Correspondances simples : opcode -> texte Python, type du résultat.
+# {NOM} est une entrée lue comme nombre, {NOM!t} comme texte, {NOM!v} telle quelle.
+VALEURS = {
+    "motion_xposition": ("self.x", "nombre"), "motion_yposition": ("self.y", "nombre"),
+    "motion_direction": ("self.direction", "nombre"), "looks_size": ("arrondir(self.taille)", "nombre"),
+    "sound_volume": ("self.volume", "nombre"),
+    "sensing_mousex": ("jeu.souris_x", "nombre"), "sensing_mousey": ("jeu.souris_y", "nombre"),
+    "sensing_mousedown": ("jeu.souris_enfoncee", "booleen"), "sensing_answer": ("jeu.reponse", "texte"),
+    "sensing_timer": ("jeu.chrono", "nombre"), "sensing_dayssince2000": ("jours_depuis_2000()", "nombre"),
+    "sensing_username": ('""', "texte"),
+    "sensing_touchingcolor": ("self.touche_couleur({COLOR!v})", "booleen"),
+    "sensing_coloristouchingcolor": ("self.touche_couleur({COLOR2!v}, la_mienne={COLOR!v})", "booleen"),
+    "operator_round": ("arrondir({NUM})", "nombre"), "operator_length": ("len({STRING!t})", "nombre"),
+    "operator_letter_of": ("lettre({LETTER}, {STRING!v})", "texte"),
+    "operator_contains": ("contient({STRING1!v}, {STRING2!v})", "booleen"),
+}
+ACTIONS = {
+    "motion_movesteps": "self.avancer({STEPS})", "motion_gotoxy": "self.aller_a({X}, {Y})",
+    "motion_pointindirection": "self.direction = {DIRECTION}", "motion_ifonedgebounce": "self.rebondir_si_bord()",
+    "motion_setx": "self.x = {X}", "motion_sety": "self.y = {Y}",
+    "looks_say": "self.dire({MESSAGE!v})", "looks_think": "self.penser({MESSAGE!v})",
+    "looks_show": "self.montrer()", "looks_hide": "self.cacher()", "looks_nextcostume": "self.costume += 1",
+    "looks_nextbackdrop": "jeu.fond += 1", "looks_cleargraphiceffects": "self.annuler_effets()",
+    "looks_setsizeto": "self.taille = {SIZE}",
+    "sound_stopallsounds": "jeu.arreter_sons()", "sound_cleareffects": "self.annuler_effets_son()",
+    "sound_setvolumeto": "self.volume = {VOLUME}",
+    "sensing_resettimer": "jeu.remettre_chrono()", "control_delete_this_clone": "self.supprimer_ce_clone()",
+    "pen_clear": "jeu.effacer_tout()", "pen_stamp": "self.tamponner()", "pen_penDown": "self.stylo_bas()",
+    "pen_penUp": "self.stylo_haut()", "pen_setPenColorToColor": "self.couleur_stylo({COLOR!v})",
+    "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
+}
+# Ces actions prennent du temps : elles s'écrivent avec `yield`.
+ATTENTES = {
+    "control_wait": "yield attendre({DURATION})", "motion_glidesecstoxy": "yield from self.glisser({SECS}, {X}, {Y})",
+    "looks_sayforsecs": "yield from self.dire_pendant({MESSAGE!v}, {SECS})",
+    "looks_thinkforsecs": "yield from self.penser_pendant({MESSAGE!v}, {SECS})",
+    "sensing_askandwait": "yield from self.demander({QUESTION!v})",
+}
+CHANGEMENTS = {
+    "motion_changexby": ("self.x", "DX", "+"), "motion_changeyby": ("self.y", "DY", "+"),
+    "motion_turnright": ("self.direction", "DEGREES", "+"), "motion_turnleft": ("self.direction", "DEGREES", "-"),
+    "looks_changesizeby": ("self.taille", "CHANGE", "+"), "sound_changevolumeby": ("self.volume", "VOLUME", "+"),
+    "pen_changePenSizeBy": ("self.taille_stylo", "SIZE", "+"),
+}
+EFFETS = {"COLOR": "couleur", "FISHEYE": "fisheye", "WHIRL": "tournoyer", "PIXELATE": "pixelisation",
+          "MOSAIC": "mosaïque", "BRIGHTNESS": "luminosité", "GHOST": "fantôme",
+          "PITCH": "hauteur", "PAN": "gauche-droite"}
+STYLO = {"color": "teinte", "saturation": "saturation", "brightness": "luminosité", "transparency": "transparence"}
+ROTATIONS = {"all around": "libre", "left-right": "gauche-droite", "don't rotate": "fixe"}
+MATHS = {"abs": "abs(%s)", "floor": "plancher(%s)", "ceiling": "plafond(%s)", "sqrt": "racine(%s)",
+         "sin": "sinus(%s)", "cos": "cosinus(%s)", "tan": "tangente(%s)", "asin": "arcsinus(%s)",
+         "acos": "arccosinus(%s)", "atan": "arctangente(%s)", "ln": "ln(%s)", "log": "log10(%s)",
+         "e ^": "exponentielle(%s)", "10 ^": "dix_puissance(%s)"}
+DATES = {"YEAR": "année", "MONTH": "mois", "DATE": "jour", "HOUR": "heure", "MINUTE": "minute",
+         "SECOND": "seconde", "DAYOFWEEK": "jour de la semaine"}
+SPECIAUX = {"_mouse_": "SOURIS", "_edge_": "BORD", "_random_": "AU_HASARD"}
+PROPRIETES = {"x position": "x", "y position": "y", "direction": "direction", "costume #": "costume",
+              "costume name": "nom_costume", "size": "taille", "volume": "volume",
+              "backdrop #": "costume", "backdrop name": "nom_costume"}
+AFFICHES = {"sensing_timer": "chronomètre", "sensing_answer": "réponse", "sensing_mousex": "souris x",
+            "sensing_mousey": "souris y", "motion_xposition": "abscisse x", "motion_yposition": "ordonnée y",
+            "motion_direction": "direction", "looks_size": "taille", "sound_volume": "volume",
+            "sensing_username": "nom d'utilisateur", "sensing_dayssince2000": "jours depuis 2000",
+            "sensing_mousedown": "souris pressée ?"}
+SOURIS_UTILE = {"sensing_mousex", "sensing_mousey", "sensing_mousedown", "event_whenthisspriteclicked",
+                "event_whenstageclicked"}
+
+
 class Cible:
     """Un sprite ou la scène."""
 
@@ -192,26 +329,77 @@ class Cible:
         self.classe = nom_de_classe("Fond" if self.scene else self.nom, classes)
         # Une variable ne doit pas cacher une méthode du moteur.
         self.pris = set(dir(marquis.Sprite(marquis.Jeu()))) | {"nom", "jeu", "_scripts"}
-        pris = set(dir(marquis.Jeu())) if self.scene else self.pris
-        for i, v in cible["variables"].items():
-            projet.variables[i] = ("jeu." if self.scene else "self.") + identifiant(v[0], pris)
-            projet.degrader(i, litteral(v[1]).type)
-        self.procedures = {}
-        for i, b in self._tetes("procedures_definition"):
+        self.donnees = {}  # nom Scratch ou identifiant -> clé dans projet.variables
+        pris = projet.pris_jeu if self.scene else self.pris
+        for genre in ("variables", "lists"):
+            for i, v in cible.get(genre, {}).items():
+                self._declarer(genre, i, v, pris)
+        for b in self.blocs.values():
+            if isinstance(b, list):
+                continue
+            for genre, champ in (("variables", "VARIABLE"), ("lists", "LIST")):
+                if champ in b["fields"]:
+                    self._assurer(genre, b["fields"][champ][0], (b["fields"][champ] + [None])[1], pris)
+            for e in b["inputs"].values():
+                for v in e[1:]:
+                    if isinstance(v, list) and v[0] in (12, 13):
+                        self._assurer("lists" if v[0] == 13 else "variables", v[1], v[2], pris)
+        self.procedures, self.variantes = {}, {}
+        for i, b in self._tetes("procedures_definition", "procedures_definition_return"):
             m = self.blocs[b["inputs"]["custom_block"][1]]["mutation"]
-            params = set()
+            if m["proccode"] in self.procedures:
+                continue  # Scratch garde la première définition
+            params = set(marquis.__all__) | {"self", "jeu"} | set(dir(builtins))
+            nom = identifiant(re.sub(r"%[sbn]", " ", m["proccode"]).strip(), self.pris)
             self.procedures[m["proccode"]] = {
-                "nom": identifiant(re.sub(r"%[sb]", " ", m["proccode"]).strip(), self.pris),
-                "ids": json.loads(m["argumentids"]), "params": {
-                    n: identifiant(n, params) for n in json.loads(m["argumentnames"])},
-                "attend": False, "definition": i}
-        self.params, self.proc = {}, None
+                "nom": nom, "ids": json.loads(m["argumentids"]), "definition": i,
+                "rapide": m.get("warp") in ("true", True),
+                "params": {n: identifiant(n, params) for n in json.loads(m["argumentnames"])}}
+        self.params, self.proc, self.rapide, self.cede, self.rend = {}, None, False, False, False
         self.fichiers = {}
         self._nommer_medias()
+
+    # --- variables
+    def _declarer(self, genre, i, v, pris):
+        cle = (self.classe, genre, i)
+        self.projet.variables[cle] = ("jeu." if self.scene else "self.") + identifiant(v[0], pris)
+        self.donnees[genre, i] = cle
+        self.donnees.setdefault((genre, v[0], "nom"), cle)
+        if genre == "variables":
+            self.projet.degrader(cle, litteral(v[1]).type)
+
+    def _assurer(self, genre, nom, i, pris):
+        """Comme Scratch, crée la variable qu'un bloc utilise mais qui n'existe plus."""
+        if self.cle(genre, nom, i) is None:
+            self.json.setdefault(genre, {})[i or nom] = [nom, [] if genre == "lists" else 0]
+            self._declarer(genre, i or nom, self.json[genre][i or nom], pris)
+
+    def cle(self, genre, nom, i):
+        """La variable du sprite, ou celle de tous les sprites."""
+        endroits = [self.donnees, self.projet.cibles[0].donnees if self.projet.cibles else {}]
+        for k in ((genre, i), (genre, nom, "nom")):
+            for d in endroits:
+                if k in d:
+                    return d[k]
+        return None
+
+    def variable(self, champ):
+        return self.cle("variables", champ[0], (champ + [None])[1])
+
+    def liste(self, champ):
+        return self.projet.variables[self.cle("lists", champ[0], (champ + [None])[1])]
+
+    def etiquette(self, champ, genre):
+        """Le nom que Scratch met à côté de la valeur affichée."""
+        cle = self.cle(genre, champ[0], (champ + [None])[1])
+        return champ[0] if cle[0] == self.projet.cibles[0].classe else "%s: %s" % (self.nom, champ[0])
 
     def _tetes(self, *opcodes):
         return [(i, b) for i, b in self.blocs.items()
                 if isinstance(b, dict) and b.get("topLevel") and b["opcode"] in opcodes]
+
+    def utilise(self, *opcodes):
+        return [b for b in self.blocs.values() if isinstance(b, dict) and b["opcode"] in opcodes]
 
     def probleme(self, quoi):
         self.projet.problemes.append("%s : %s" % (self.nom, quoi))
@@ -224,40 +412,63 @@ class Cible:
         v = e[1]
         if isinstance(v, list):
             if v[0] == 12:
-                return Code(self.projet.variables[v[2]], self.projet.types[v[2]])
+                cle = self.cle("variables", v[1], v[2])
+                return Code(self.projet.variables[cle], self.projet.types[cle])
             if v[0] == 13:
-                self.probleme("liste « %s »" % v[1])
-                return litteral(0)
+                return Code("str(%s)" % self.liste(v[1:3]), "texte")
+            if v[0] in (9, 11):
+                return Code(litteral_texte(v[1]), "texte")
             return litteral(v[1])
         return self.expression(self.blocs[v])
 
     def num(self, b, nom, priorite=ATOME):
-        c = self.entree(b, nom)
-        if c.type in ("nombre", "booleen"):
-            return c.dans(priorite)
-        if c.texte == '""':
-            return "0"
-        return "nombre(%s)" % c.texte
+        return en_nombre(self.entree(b, nom)).dans(priorite)
+
+    def txt(self, b, nom):
+        c = self.entree(b, nom, "")
+        return c.texte if c.type == "texte" else "texte(%s)" % c.texte
 
     def condition(self, b, nom):
         c = self.entree(b, nom, False)
-        return c if c.type == "booleen" else Code("%s == True" % c.dans(SOMME), "booleen", COMPARE)
+        return c if c.type == "booleen" else Code("vrai(%s)" % c.texte, "booleen")
 
     def menu(self, b, nom):
         """Valeur fixe d'un menu, ou None si un bloc a été déposé dedans."""
-        d = self.blocs.get(b["inputs"][nom][1]) if isinstance(b["inputs"][nom][1], str) else None
+        e = b["inputs"].get(nom)
+        d = self.blocs.get(e[1]) if e and isinstance(e[1], str) else None
         if d and d["shadow"] and d["fields"]:
             return next(iter(d["fields"].values()))[0]
         return None
 
+    def choix(self, b, nom, noms=None):
+        """Le code Python d'un menu, fixe ou calculé."""
+        m = self.menu(b, nom)
+        if m is None:
+            return self.entree(b, nom, "").texte
+        return SPECIAUX.get(m) or litteral_texte((noms or {}).get(m, m))
+
+    def remplir(self, modele, b):
+        def remplacer(m):
+            nom, genre = m.group(1), m.group(2)
+            if genre == "t":
+                return self.txt(b, nom)
+            return self.entree(b, nom, "").texte if genre == "v" else self.num(b, nom, 0)
+        return re.sub(r"\{(\w+)(?:!(\w))?\}", remplacer, modele)
+
     # --- expressions
     def expression(self, b):
         op = b["opcode"]
+        if op in VALEURS:
+            modele, type = VALEURS[op]
+            return Code(self.remplir(modele, b), type)
         deux = {"operator_add": ("+", SOMME), "operator_subtract": ("-", SOMME),
                 "operator_multiply": ("*", PRODUIT)}
         if op in deux:
             signe, p = deux[op]
-            gauche, droite = self.num(b, "NUM1", p), self.num(b, "NUM2", p + (signe == "-"))
+            gauche, droite = self.num(b, "NUM1", p), en_nombre(self.entree(b, "NUM2"))
+            # a * (b / c) garde ses parenthèses, a * b * c n'en a pas besoin.
+            serre = signe == "-" or signe == "*" and re.search("[/%]", droite.texte)
+            droite = droite.dans(p + 1 if serre else p)
             if signe == "-" and gauche == "0":
                 return Code("-" + self.num(b, "NUM2", MOINS), "nombre", MOINS)
             return Code("%s %s %s" % (gauche, signe, droite), "nombre", p)
@@ -267,10 +478,12 @@ class Cible:
             if re.fullmatch(r"-?\d+(\.\d+)?", bas) and float(bas):
                 return Code("%s %s %s" % (self.num(b, "NUM1", PRODUIT), signe, bas), "nombre", PRODUIT)
             return Code("%s(%s, %s)" % (fonction, self.num(b, "NUM1", 0), self.num(b, "NUM2", 0)), "nombre")
-        if op == "operator_round":
-            return Code("arrondir(%s)" % self.num(b, "NUM", 0), "nombre")
         if op == "operator_random":
-            return Code("hasard(%s, %s)" % (self.num(b, "FROM", 0), self.num(b, "TO", 0)), "nombre")
+            # « 1.0 » écrit avec un point demande des décimales.
+            bouts = [b["inputs"].get(n, [0, None])[1] for n in ("FROM", "TO")]
+            point = any(isinstance(v, list) and v[0] <= 10 and "." in str(v[1]) for v in bouts)
+            return Code("hasard(%s, %s%s)" % (self.num(b, "FROM", 0), self.num(b, "TO", 0),
+                                              ", decimales=True" if point else ""), "nombre")
         if op in ("operator_gt", "operator_lt", "operator_equals"):
             signe, fonction = {"operator_gt": (">", "plus_grand"), "operator_lt": ("<", "plus_petit"),
                                "operator_equals": ("==", "egal")}[op]
@@ -286,23 +499,50 @@ class Cible:
         if op == "operator_not":
             return self.negation(self.condition(b, "OPERAND"))
         if op == "operator_join":
-            return Code("texte(%s) + texte(%s)" % (self.entree(b, "STRING1", "").texte,
-                                                   self.entree(b, "STRING2", "").texte), "texte", SOMME)
-        if op in ("motion_xposition", "motion_yposition"):
-            return Code("self." + op[7], "nombre")
-        if op == "argument_reporter_string_number" and b["fields"]["VALUE"][0] in self.params:
+            return Code("%s + %s" % (self.txt(b, "STRING1"), self.txt(b, "STRING2")), "texte", SOMME)
+        if op == "operator_mathop" and b["fields"]["OPERATOR"][0] in MATHS:
+            return Code(MATHS[b["fields"]["OPERATOR"][0]] % self.num(b, "NUM", 0), "nombre")
+        if op == "looks_costumenumbername":
+            return Code("self.costume", "nombre") if b["fields"]["NUMBER_NAME"][0] == "number" \
+                else Code("self.nom_costume", "texte")
+        if op == "looks_backdropnumbername":
+            return Code("jeu.fond", "nombre") if b["fields"]["NUMBER_NAME"][0] == "number" \
+                else Code("jeu.nom_fond", "texte")
+        if op in ("argument_reporter_string_number", "argument_reporter_boolean"):
             nom = b["fields"]["VALUE"][0]
-            return Code(self.params[nom], self.projet.types.get((id(self), self.proc, nom), "nombre"))
+            if nom in self.params:
+                return Code(self.params[nom], self.projet.types.get((id(self), self.proc, nom), "nombre"))
+            if op == "argument_reporter_boolean":
+                return litteral(nom.lower() in ("is compiled?", "is turbowarp?"))
+            return litteral(0)
         if op == "sensing_touchingobject":
-            nom = self.menu(b, "TOUCHINGOBJECTMENU")
-            if nom and not nom.startswith("_"):
-                return Code("self.touche(%s)" % litteral_texte(nom), "booleen")
-            self.probleme("« touche » autre chose qu'un sprite (%s)" % (nom or "bloc dans le menu"))
-            return litteral(False)
+            return Code("self.touche(%s)" % self.choix(b, "TOUCHINGOBJECTMENU"), "booleen")
+        if op == "sensing_distanceto":
+            return Code("self.distance(%s)" % self.choix(b, "DISTANCETOMENU"), "nombre")
         if op == "sensing_keypressed":
-            t = self.menu(b, "KEY_OPTION")
-            if t is not None:
-                return Code("jeu.clavier(%s)" % litteral_texte(TOUCHES.get(t, t)), "booleen")
+            return Code("jeu.clavier(%s)" % self.choix(b, "KEY_OPTION", TOUCHES), "booleen")
+        if op == "sensing_current" and b["fields"]["CURRENTMENU"][0] in DATES:
+            return Code("maintenant(%s)" % litteral_texte(DATES[b["fields"]["CURRENTMENU"][0]]), "nombre")
+        if op == "sensing_of":
+            return self._propriete_de(b)
+        if op.startswith("data_") and "LIST" in b["fields"]:
+            nom = self.liste(b["fields"]["LIST"])
+            if op == "data_itemoflist":
+                return Code("%s.element(%s)" % (nom, self.entree(b, "INDEX").texte))
+            if op == "data_itemnumoflist":
+                return Code("%s.position(%s)" % (nom, self.entree(b, "ITEM", "").texte), "nombre")
+            if op == "data_lengthoflist":
+                return Code("len(%s)" % nom, "nombre")
+            if op == "data_listcontainsitem":
+                return Code("%s.contient(%s)" % (nom, self.entree(b, "ITEM", "").texte), "booleen")
+            if op == "data_listcontents":
+                return Code("str(%s)" % nom, "texte")
+        if op == "data_variable":
+            cle = self.variable(b["fields"]["VARIABLE"])
+            return Code(self.projet.variables[cle], self.projet.types[cle])
+        if op == "procedures_call":
+            appel, attend = self._appel(b)
+            return Code("(yield from %s)" % appel if attend else appel) if appel else litteral("")
         if op in ("Gamepad_buttonDown", "Gamepad_axisValue"):
             quoi, manette = self.menu(b, "b"), self.menu(b, "i")
             if quoi and manette:
@@ -314,7 +554,29 @@ class Cible:
         self.probleme("bloc %s" % op)
         return litteral(0)
 
+    def _propriete_de(self, b):
+        objet, quoi = self.menu(b, "OBJECT"), b["fields"]["PROPERTY"][0]
+        autre = next((c for c in self.projet.cibles if (c.scene if objet == "_stage_" else c.nom == objet)), None)
+        if objet is None:
+            self.probleme("bloc sensing_of avec un bloc dans le menu")
+            return litteral(0)
+        if autre is None:
+            return litteral(0)
+        d = autre.donnees.get(("variables", quoi, "nom"))
+        if quoi in PROPRIETES and (d is None or not autre.scene):
+            return Code("jeu.sprite(%s).%s" % (litteral_texte(autre.nom), PROPRIETES[quoi]),
+                        "texte" if quoi.endswith("name") else "nombre")
+        if d is None:
+            return litteral(0)
+        nom = self.projet.variables[d]
+        return Code(nom if autre.scene else "jeu.sprite(%s).%s" % (litteral_texte(autre.nom), nom[5:]),
+                    self.projet.types[d])
+
     def negation(self, c):
+        if c.texte in ("True", "False"):
+            return litteral(c.texte == "False")
+        if c.texte.startswith("not ") and c.priorite == NON:
+            return Code(c.texte[4:], "booleen", COMPARE)
         if c.compare:
             g, signe, d = c.compare
             return Code("%s %s %s" % (g, INVERSE[signe], d), "booleen", COMPARE)
@@ -333,82 +595,167 @@ class Cible:
         e = b["inputs"].get(nom)
         return self.pile(e[1]) if e and e[1] else []
 
+    def attente(self, *lignes):
+        """Des lignes avec `yield` : l'appelant devra faire `yield from`."""
+        self.cede = True
+        return list(lignes)
+
+    def tour(self, sans_fin):
+        """La fin d'un tour de boucle. Dans un bloc « sans rafraîchir l'écran »,
+        on continue tout de suite, sauf si la boucle s'éternise."""
+        if not self.rapide:
+            return self.attente("yield")
+        return self.attente("if jeu.trop_long():", "    yield") if sans_fin else []
+
     def instruction(self, b):
         op = b["opcode"]
         bloc = lambda tete, corps: [tete] + ["    " + l for l in corps or ["pass"]]
+        if op in ACTIONS:
+            return [self.remplir(ACTIONS[op], b)]
+        if op in ATTENTES:
+            return self.attente(self.remplir(ATTENTES[op], b))
+        if op in CHANGEMENTS:
+            nom, entree, signe = CHANGEMENTS[op]
+            return [augmenter(nom, self.num(b, entree, MOINS if signe == "-" else 0), signe)]
         if op in ("data_setvariableto", "data_changevariableby"):
-            cle = b["fields"]["VARIABLE"][1]
+            cle = self.variable(b["fields"]["VARIABLE"])
             nom = self.projet.variables[cle]
             if op == "data_setvariableto":
                 v = self.entree(b, "VALUE", "")
                 self.change |= self.projet.degrader(cle, v.type)
                 return ["%s = %s" % (nom, v.texte)]
-            v = self.num(b, "VALUE", 0)
             if self.projet.types[cle] != "nombre":
                 self.change |= self.projet.degrader(cle, "nombre")
                 return ["%s = nombre(%s) + %s" % (nom, nom, self.num(b, "VALUE", SOMME))]
-            return [augmenter(nom, v)]
+            return [augmenter(nom, self.num(b, "VALUE", 0))]
+        if op in ("data_showvariable", "data_hidevariable", "data_showlist", "data_hidelist"):
+            genre, champ = ("lists", "LIST") if op.endswith("list") else ("variables", "VARIABLE")
+            return ["jeu.%s_variable(%s)" % ("montrer" if "show" in op else "cacher",
+                                             litteral_texte(self.etiquette(b["fields"][champ], genre)))]
+        if op.startswith("data_") and "LIST" in b["fields"]:
+            nom = self.liste(b["fields"]["LIST"])
+            v = lambda n: self.entree(b, n, "").texte
+            faire = {"data_addtolist": lambda: "ajouter(%s)" % v("ITEM"),
+                     "data_deleteoflist": lambda: "supprimer(%s)" % v("INDEX"),
+                     "data_deletealloflist": lambda: "vider()",
+                     "data_insertatlist": lambda: "inserer(%s, %s)" % (v("INDEX"), v("ITEM")),
+                     "data_replaceitemoflist": lambda: "remplacer(%s, %s)" % (v("INDEX"), v("ITEM"))}
+            if op in faire:
+                return ["%s.%s" % (nom, faire[op]())]
         if op in ("control_if", "control_if_else"):
             lignes = bloc("if %s:" % self.condition(b, "CONDITION").texte, self.corps(b))
             if op == "control_if_else":
                 lignes += bloc("else:", self.corps(b, "SUBSTACK2"))
             return lignes
         if op == "control_forever":
-            return bloc("while True:", self.corps(b) + ["yield"])
-        if op == "control_repeat_until":
-            c = self.negation(self.condition(b, "CONDITION"))
-            return bloc("while %s:" % c.texte, self.corps(b) + ["yield"])
+            return bloc("while True:", self.corps(b) + self.tour(True))
+        if op in ("control_repeat_until", "control_while"):
+            c = self.condition(b, "CONDITION")
+            c = c if op == "control_while" else self.negation(c)
+            return bloc("while %s:" % c.texte, self.corps(b) + self.tour(True))
         if op == "control_repeat":
             n = self.num(b, "TIMES", 0)
+            if n == "inf":
+                return bloc("while True:", self.corps(b) + self.tour(True))
             n = n if re.fullmatch(r"\d+", n) else "arrondir(%s)" % n
-            return bloc("for _ in range(%s):" % n, self.corps(b) + ["yield"])
-        if op == "control_wait":
-            return ["yield attendre(%s)" % self.num(b, "DURATION", 0)]
+            return bloc("for _ in range(%s):" % n, self.corps(b) + self.tour(False))
+        if op == "control_for_each":
+            cle = self.variable(b["fields"]["VARIABLE"])
+            self.change |= self.projet.degrader(cle, "nombre")
+            n = self.num(b, "VALUE", 0)
+            n = str(int(n) + 1) if re.fullmatch(r"\d+", n) else "plafond(%s) + 1" % n
+            return bloc("for %s in range(1, %s):" % (self.projet.variables[cle], n),
+                        self.corps(b) + self.tour(False))
+        if op == "control_all_at_once":
+            return self.corps(b)
         if op == "control_wait_until":
             c = self.negation(self.condition(b, "CONDITION"))
-            return bloc("while %s:" % c.texte, ["yield"])
+            return bloc("while %s:" % c.texte, self.attente("yield"))
         if op == "control_stop":
             quoi = b["fields"]["STOP_OPTION"][0]
             if quoi == "this script":
-                return ["return"]
+                return ['return ""' if self.rend else "return"]
             if quoi == "all":
-                return ["jeu.tout_arreter()", "return"]
+                return ["jeu.tout_arreter()"]
+            if quoi in ("other scripts in sprite", "other scripts in stage"):
+                return ["self.arreter_autres_scripts()"]
+        if op == "control_create_clone_of":
+            m = self.menu(b, "CLONE_OPTION")
+            return ["self.creer_clone()" if m == "_myself_" else
+                    "jeu.creer_clone(%s)" % self.choix(b, "CLONE_OPTION")]
         if op == "event_broadcast":
-            return ["jeu.envoyer(%s)" % self.entree(b, "BROADCAST_INPUT", "").texte]
-        if op == "motion_gotoxy":
-            return ["self.aller_a(%s, %s)" % (self.num(b, "X", 0), self.num(b, "Y", 0))]
-        if op in ("motion_setx", "motion_sety"):
-            return ["self.%s = %s" % (op[-1], self.num(b, op[-1].upper(), 0))]
-        if op in ("motion_changexby", "motion_changeyby"):
-            axe = op[13]
-            return [augmenter("self." + axe, self.num(b, "D" + axe.upper(), 0))]
-        if op == "looks_show":
-            return ["self.montrer()"]
-        if op == "looks_hide":
-            return ["self.cacher()"]
-        if op == "looks_nextcostume":
-            return ["self.costume += 1"]
+            return ["jeu.envoyer(%s)" % self.txt(b, "BROADCAST_INPUT")]
+        if op == "event_broadcastandwait":
+            return self.attente("yield from jeu.envoyer_et_attendre(%s)" % self.txt(b, "BROADCAST_INPUT"))
+        if op == "motion_goto":
+            return ["self.aller_vers(%s)" % self.choix(b, "TO")]
+        if op == "motion_glideto":
+            return self.attente("yield from self.glisser_vers(%s, %s)" % (self.num(b, "SECS", 0), self.choix(b, "TO")))
+        if op == "motion_pointtowards":
+            return ["self.regarder(%s)" % self.choix(b, "TOWARDS")]
+        if op == "motion_setrotationstyle":
+            return ["self.style_rotation = %s" % litteral_texte(ROTATIONS[b["fields"]["STYLE"][0]])]
         if op == "looks_switchcostumeto":
-            nom = self.menu(b, "COSTUME")
-            return ["self.costume = %s" % (
-                litteral_texte(nom) if nom is not None else self.entree(b, "COSTUME").texte)]
+            return ["self.costume = %s" % self.choix(b, "COSTUME")]
+        if op == "looks_switchbackdropto":
+            return ["jeu.fond = %s" % self.choix(b, "BACKDROP")]
+        if op == "looks_switchbackdroptoandwait":
+            return self.attente("yield from jeu.changer_fond_et_attendre(%s)" % self.choix(b, "BACKDROP"))
+        if op in ("looks_changeeffectby", "looks_seteffectto", "sound_changeeffectby", "sound_seteffectto"):
+            return ["self.%s_effet%s(%s, %s)" % (
+                "changer" if "change" in op else "mettre", "_son" if op[0] == "s" else "",
+                litteral_texte(EFFETS[b["fields"]["EFFECT"][0]]),
+                self.num(b, "CHANGE" if op == "looks_changeeffectby" else "VALUE", 0))]
+        if op == "looks_gotofrontback":
+            return ["self.%s()" % ("premier_plan" if b["fields"]["FRONT_BACK"][0] == "front" else "arriere_plan")]
+        if op == "looks_goforwardbackwardlayers":
+            return ["self.%s(%s)" % ("avancer_plans" if b["fields"]["FORWARD_BACKWARD"][0] == "forward"
+                                     else "reculer_plans", self.num(b, "NUM", 0))]
         if op == "sound_play":
-            nom = self.menu(b, "SOUND_MENU")
-            if nom is not None:
-                return ["self.jouer_son(%s)" % litteral_texte(nom)]
+            return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
+        if op == "sound_playuntildone":
+            return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
+        if op == "sensing_setdragmode":
+            return ["self.glissable = %s" % (b["fields"]["DRAG_MODE"][0] == "draggable")]
+        if op in ("pen_changePenColorParamBy", "pen_setPenColorParamTo"):
+            m = self.menu(b, "COLOR_PARAM")
+            if m in STYLO:
+                return ["self.%s_stylo(%s, %s)" % ("changer" if "change" in op else "regler",
+                                                   litteral_texte(STYLO[m]), self.num(b, "VALUE", 0))]
+        if op == "procedures_return":
+            return ["return %s" % self.entree(b, "VALUE", "").texte]
         if op == "procedures_call":
-            m = b["mutation"]
-            p = self.procedures.get(m["proccode"])
-            if p is None:
+            appel, attend = self._appel(b)
+            if not appel:
                 return []  # Scratch ignore aussi l'appel d'un bloc effacé
-            args = []
-            for cle, nom in zip(p["ids"], p["params"]):
-                v = self.entree(b, cle, "")
-                self.change |= self.projet.degrader((id(self), m["proccode"], nom), v.type)
-                args.append(v.texte)
-            return ["%sself.%s(%s)" % ("yield from " if p["attend"] else "", p["nom"], ", ".join(args))]
+            lignes = self.attente("yield from " + appel) if attend else [appel]
+            if b["mutation"]["proccode"] == self.proc and not self.rapide:
+                lignes = self.attente("yield") + lignes  # comme Scratch, un bloc qui s'appelle lui-même
+            return lignes
         self.probleme("bloc %s" % op)
         return []
+
+    def _appel(self, b):
+        """(code de l'appel, faut-il l'attendre ?) pour un bloc personnalisé."""
+        m = b["mutation"]
+        p = self.procedures.get(m["proccode"])
+        if p is None:
+            return None, False
+        args = []
+        genres = re.findall(r"%[sbn]", m["proccode"])
+        for cle, nom, genre in zip(p["ids"], p["params"], genres):
+            v = self.condition(b, cle) if genre == "%b" else self.entree(b, cle, "")
+            self.change |= self.projet.degrader((id(self), m["proccode"], nom), v.type)
+            args.append(v.texte)
+        variante = (m["proccode"], self.rapide or p["rapide"])
+        if variante not in self.variantes:
+            # Appelé depuis un bloc « sans rafraîchir », un bloc ordinaire l'est aussi.
+            nom = p["nom"] if variante[1] == p["rapide"] else identifiant(p["nom"] + "_sans_rafraichir", self.pris)
+            self.variantes[variante] = {"nom": nom, "attend": False}
+            self.change = True
+        v = self.variantes[variante]
+        self.cede |= v["attend"]
+        return "self.%s(%s)" % (v["nom"], ", ".join(args)), v["attend"]
 
     # --- méthodes
     def analyser(self):
@@ -417,47 +764,89 @@ class Cible:
         self.methodes()
         return self.change
 
+    def _tete(self, b):
+        """(décorateur, nom de la méthode) d'un script."""
+        op, champs = b["opcode"], b["fields"]
+        if op == "event_whenflagclicked":
+            return "@quand_drapeau", "au_drapeau"
+        if op == "event_whenbroadcastreceived":
+            m = champs["BROADCAST_OPTION"][0]
+            return "@quand_recoit(%s)" % litteral_texte(m), "recoit_" + m
+        if op == "event_whenkeypressed":
+            t = champs["KEY_OPTION"][0]
+            t = TOUCHES.get(t, t)
+            return "@quand_touche(%s)" % litteral_texte(t), "appuie_" + t
+        if op in ("event_whenthisspriteclicked", "event_whenstageclicked"):
+            return "@quand_clique", "au_clic"
+        if op == "control_start_as_clone":
+            return "@quand_clone", "devient_clone"
+        if op == "event_whenbackdropswitchesto":
+            f = champs["BACKDROP"][0]
+            return "@quand_fond(%s)" % litteral_texte(f), "fond_" + f
+        if op == "event_whengreaterthan" and champs["WHENGREATERTHANMENU"][0] == "TIMER":
+            v = self.num(b, "VALUE", 0)
+            if re.fullmatch(r"-?\d+(\.\d+)?", v):
+                return "@quand_chrono(%s)" % v, "chrono_" + v
+        if op.startswith(("event_", "control_start_as")) or "when" in op:
+            self.probleme("déclencheur %s" % op)
+        return None  # un bloc posé seul dans un coin ne fait rien
+
+    def _methode(self, i):
+        self.cede = False
+        return self.pile(i)
+
     def methodes(self):
-        sorties = []
-        for code, p in self.procedures.items():
-            self.params, self.proc = p["params"], code
-            corps = self.pile(self.blocs[p["definition"]]["next"])
-            attend = any(re.match(r"\s*yield\b", l) for l in corps)
-            if attend != p["attend"]:
-                p["attend"], self.change = attend, True
-            sorties.append(["def %s(%s):" % (p["nom"], ", ".join(["self"] + list(p["params"].values())))]
-                           + ["    " + l for l in corps or ["pass"]])
-        self.params, self.proc = {}, None
+        scripts = []
         pris = set(self.pris) | {v.split(".")[1] for v in self.projet.variables.values() if v.startswith("self.")}
         for i, b in self.blocs.items():
-            if not isinstance(b, dict) or not b.get("topLevel") or b["opcode"] == "procedures_definition":
+            tete = self._tete(b) if isinstance(b, dict) and b.get("topLevel") else None
+            if tete is None or not b["next"]:
                 continue
-            if b["opcode"] == "event_whenflagclicked":
-                tete, nom = "@quand_drapeau", "au_drapeau"
-            elif b["opcode"] == "event_whenbroadcastreceived":
-                message = b["fields"]["BROADCAST_OPTION"][0]
-                tete, nom = "@quand_recoit(%s)" % litteral_texte(message), "recoit_" + message
-            else:
-                if b["opcode"].startswith(("event_", "control_start_as")) or "when" in b["opcode"]:
-                    self.probleme("déclencheur %s" % b["opcode"])
-                continue  # un bloc posé seul dans un coin ne fait rien
-            corps = self.pile(b["next"])
-            sorties.append([tete, "def %s(self):" % identifiant(nom, pris)]
-                           + ["    " + l for l in corps or ["pass"]])
-        return sorties
+            corps = self._methode(b["next"])
+            scripts.append([tete[0], "def %s(self):" % identifiant(tete[1], pris)] + ["    " + l for l in corps])
+        sorties, faites = [], set()
+        while set(self.variantes) - faites:  # un bloc peut en réclamer un autre
+            for (code, rapide), v in list(self.variantes.items()):
+                if (code, rapide) in faites:
+                    continue
+                faites.add((code, rapide))
+                p = self.procedures[code]
+                self.params, self.proc, self.rapide = p["params"], code, rapide
+                self.rend = self._rend_une_valeur(self.blocs[p["definition"]]["next"])
+                corps = self._methode(self.blocs[p["definition"]]["next"])
+                if self.rend and not corps[-1].startswith("return"):
+                    corps.append('return ""')
+                if self.cede != v["attend"]:
+                    v["attend"] = self.change = True
+                titre = "def %s(%s):" % (v["nom"], ", ".join(["self"] + list(p["params"].values())))
+                sorties.append([titre] + ["    " + l for l in corps or ["pass"]])
+        self.params, self.proc, self.rapide, self.rend = {}, None, False, False
+        return sorties + scripts
+
+    def _rend_une_valeur(self, i):
+        while i:
+            b = self.blocs[i]
+            if b["opcode"] == "procedures_return" or any(
+                    self._rend_une_valeur(b["inputs"][s][1]) for s in ("SUBSTACK", "SUBSTACK2") if s in b["inputs"]):
+                return True
+            i = b["next"]
+        return False
 
     def python(self):
         c = self.json
         lignes = ["class %s(%s):" % (self.classe, "Scene" if self.scene else "Sprite"),
                   "    nom = %s" % litteral_texte(self.nom), "    costumes = ["]
         for x in c["costumes"]:
-            if x["dataFormat"] == "svg" and b"<text" in self.projet.zip.read(x["md5ext"]):
-                self.probleme("costume « %s » : texte dans une image vectorielle "
-                              "(dans l'éditeur : convertir en bitmap)" % x["name"])
-            k = x.get("bitmapResolution", 1) or 1
-            lignes.append("        Costume(%s, %s, centre=(%s, %s))," % (
+            if x["dataFormat"] == "svg":
+                source = self.projet.zip.read(x["md5ext"])
+                if b"<image" in source:
+                    self.probleme("costume « %s » : une photo dans une image vectorielle "
+                                  "(dans l'éditeur : convertir en bitmap)" % x["name"])
+            k, e = x.get("bitmapResolution", 1) or 1, self._echelle(x)
+            lignes.append("        Costume(%s, %s, centre=(%s, %s)%s)," % (
                 litteral_texte(x["name"]), litteral_texte(self.fichiers[id(x)]),
-                propre(x["rotationCenterX"] / k), propre(x["rotationCenterY"] / k)))
+                propre(x["rotationCenterX"] / k), propre(x["rotationCenterY"] / k),
+                ", echelle=%d" % e if e > 1 else ""))
         lignes.append("    ]")
         if c["sounds"]:
             lignes.append("    sons = {%s}" % ", ".join("%s: %s" % (
@@ -470,20 +859,42 @@ class Cible:
             if c["size"] != 100:
                 depart["taille"] = propre(c["size"])
             if c["direction"] != 90:
-                if c.get("rotationStyle") == "all around":
-                    depart["direction"] = propre(c["direction"])
-                else:
-                    self.probleme("style de rotation « %s »" % c["rotationStyle"])
+                depart["direction"] = propre(c["direction"])
+            if c.get("rotationStyle", "all around") != "all around":
+                depart["style_rotation"] = ROTATIONS[c["rotationStyle"]]
+            if c.get("draggable"):
+                depart["glissable"] = True
         if c["currentCostume"]:
             depart["costume"] = c["currentCostume"] + 1
+        if c.get("volume", 100) != 100:
+            depart["volume"] = propre(c["volume"])
         if depart:
-            lignes.append("    depart = {%s}" % ", ".join('"%s": %s' % kv for kv in depart.items()))
-        if not self.scene and c["variables"]:
+            lignes.append("    depart = {%s}" % ", ".join(
+                '"%s": %s' % (k, litteral_texte(v) if isinstance(v, str) else v) for k, v in depart.items()))
+        if not self.scene and (c["variables"] or c.get("lists")):
             lignes += ["", "    # Variables de ce sprite"]
-            lignes += ["    %s = %s" % (self.projet.variables[i][5:], litteral(v[1]).texte)
-                       for i, v in c["variables"].items()]
+            lignes += ["    " + l for l in self.declarations()]
         for m in self.methodes():
             lignes += [""] + ["    " + l for l in m]
+        return lignes
+
+    def declarations(self):
+        noms, moi = self.projet.variables, self.classe
+        debut = 0 if self.scene else 5  # dans la classe, sans « self. »
+        lignes = ["%s = %s" % (noms[moi, "variables", i][debut:], litteral(v[1]).texte)
+                  for i, v in self.json["variables"].items()]
+        for i, v in self.json.get("lists", {}).items():
+            valeurs = [litteral(x).texte for x in v[1]]
+            nom = noms[moi, "lists", i][debut:]
+            if sum(map(len, valeurs)) < 90:
+                lignes.append("%s = Liste(%s)" % (nom, "[%s]" % ", ".join(valeurs) if valeurs else ""))
+                continue
+            lignes += ["%s = Liste([" % nom, "   "]
+            for x in valeurs:
+                if len(lignes[-1]) + len(x) > 100:
+                    lignes.append("   ")
+                lignes[-1] += " %s," % x
+            lignes.append("])")
         return lignes
 
     # --- images et sons
@@ -491,7 +902,7 @@ class Cible:
         for genre, medias in (("images", self.json["costumes"]), ("sons", self.json["sounds"])):
             pris = set()
             for x in medias:
-                ext = "png" if genre == "images" else x["dataFormat"]
+                ext = "svg.png" if x["dataFormat"] == "svg" else "png" if genre == "images" else "wav" if x["dataFormat"] == "mp3" else x["dataFormat"]
                 base = identifiant(self.classe + "_" + x["name"], set()).lower()
                 n, i = base, 2
                 while n in pris:
@@ -499,23 +910,183 @@ class Cible:
                 pris.add(n)
                 self.fichiers[id(x)] = "%s/%s.%s" % (genre, n, ext)
 
+    def _echelle(self, costume):
+        """Combien de fois plus grand dessiner l'image, pour un sprite qui
+        dépasse 100 % de sa taille."""
+        if self.scene:
+            return 1
+        tailles = [self.json["size"]]
+        for b in self.utilise("looks_setsizeto", "looks_changesizeby"):
+            v = b["inputs"].get("SIZE", [1, None])[1]
+            tailles.append(marquis.nombre(v[1]) if isinstance(v, list) and v[0] < 12 else 200)
+        voulue = max(1, min(4, math.ceil(max(tailles) / 100)))
+        if costume["dataFormat"] == "svg":
+            return voulue
+        return min(voulue, costume.get("bitmapResolution", 1) or 1)
+
     def exporter_medias(self, dossier):
-        for x in self.json["costumes"] + self.json["sounds"]:
+        for x in self.json["costumes"]:
             donnees = self.projet.zip.read(x["md5ext"])
             cible = os.path.join(dossier, self.fichiers[id(x)])
-            k = x.get("bitmapResolution", 1) or 1
-            if cible.endswith(".png") and (x["dataFormat"] != "png" or k != 1):
-                # Tout est mis à la taille finale ici, sur le PC, pas sur le Pi.
-                image = pygame.image.load(io.BytesIO(donnees), "x." + x["dataFormat"])
-                if k != 1:
-                    copie = pygame.Surface(image.get_size(), pygame.SRCALPHA)
-                    copie.blit(image, (0, 0))
-                    image = pygame.transform.smoothscale(
-                        copie, [max(1, round(t / k)) for t in image.get_size()])
-                pygame.image.save(image, cible)
-            else:
+            k, e = x.get("bitmapResolution", 1) or 1, self._echelle(x)
+            if x["dataFormat"] == "png" and k == e:
                 with open(cible, "wb") as f:
                     f.write(donnees)
+                continue
+            # Tout est mis à la taille finale ici, sur le PC, pas sur le Pi.
+            if x["dataFormat"] == "svg":
+                donnees = agrandir_svg(donnees, e)
+            image = pygame.image.load(io.BytesIO(donnees), "x." + x["dataFormat"])
+            if x["dataFormat"] != "svg" and k != e:
+                copie = pygame.Surface(image.get_size(), pygame.SRCALPHA)
+                copie.blit(image, (0, 0))
+                image = pygame.transform.smoothscale(
+                    copie, [max(1, round(t * e / k)) for t in image.get_size()])
+            if x["dataFormat"] == "svg":
+                if b"<text" in donnees:
+                    image = ecrire_textes(image, donnees)
+                # Scratch coupe la fraction de pixel au bout du dessin.
+                image = image.subsurface([0, 0] + [
+                    max(1, min(v, math.floor(t * e + 1e-6))) for v, t in zip(image.get_size(), taille_svg(donnees, e))])
+            pygame.image.save(image, cible)
+        for x in self.json["sounds"]:
+            donnees = self.projet.zip.read(x["md5ext"])
+            with open(os.path.join(dossier, self.fichiers[id(x)]), "wb") as f:
+                f.write(donnees if son_simple(donnees) else convertir_son(donnees))
+
+
+def son_simple(donnees):
+    """Un .wav non compressé, que n'importe quel pygame sait lire."""
+    i = donnees.find(b"fmt ", 0, 200)
+    return donnees[:4] == b"RIFF" and i > 0 and donnees[i + 8:i + 10] == b"\1\0"
+
+
+def convertir_son(donnees):
+    ancien = os.environ.get("SDL_AUDIODRIVER")
+    os.environ["SDL_AUDIODRIVER"] = "dummy"  # pas besoin de haut-parleurs pour convertir
+    try:
+        pygame.mixer.quit()
+        pygame.mixer.init(22050, -16, 1)
+        taux, _, canaux = pygame.mixer.get_init()
+        sortie = io.BytesIO()
+        with wave.open(sortie, "wb") as w:
+            w.setnchannels(canaux)
+            w.setsampwidth(2)
+            w.setframerate(taux)
+            w.writeframes(pygame.mixer.Sound(io.BytesIO(donnees)).get_raw())
+        return sortie.getvalue()
+    finally:
+        pygame.mixer.quit()
+        if ancien is None:
+            del os.environ["SDL_AUDIODRIVER"]
+        else:
+            os.environ["SDL_AUDIODRIVER"] = ancien
+
+
+def taille_svg(donnees, echelle=1):
+    """(largeur, hauteur) d'origine d'un dessin déjà agrandi `echelle` fois."""
+    debut = re.search(rb"<svg\b[^>]*>", donnees).group().decode("utf-8")
+    m = [re.search(r'\s%s="([\d.]+)(?:px)?"' % n, debut) for n in ("width", "height")]
+    return [float(x.group(1)) / echelle if x else math.inf for x in m]
+
+
+def agrandir_svg(donnees, echelle):
+    """Le même dessin vectoriel, `echelle` fois plus grand et toujours net."""
+    if echelle == 1:
+        return donnees
+    source = donnees.decode("utf-8")
+    debut = re.search(r"<svg\b[^>]*>", source)
+    tailles = {n: re.search(r'\s%s="([\d.]+)(?:px)?"' % n, debut.group()) for n in ("width", "height")}
+    if not all(tailles.values()):
+        return donnees
+    l, h = (float(tailles[n].group(1)) for n in ("width", "height"))
+    neuf = debut.group()
+    for n, v in (("width", l), ("height", h)):
+        neuf = neuf.replace(tailles[n].group(), ' %s="%s"' % (n, v * echelle))
+    if "viewBox" not in neuf:
+        neuf = neuf.replace("<svg", '<svg viewBox="0 0 %s %s"' % (l, h), 1)
+    return (source[:debut.start()] + neuf + source[debut.end():]).encode("utf-8")
+
+
+def ecrire_textes(image, donnees):
+    """pygame dessine les formes d'un SVG, mais pas ses textes. On les ajoute
+    par-dessus, avec une police du PC."""
+    racine = ElementTree.fromstring(donnees)
+    copie = pygame.Surface(image.get_size(), pygame.SRCALPHA)
+    copie.blit(image, (0, 0))
+    vue = [float(n) for n in re.split(r"[\s,]+", racine.get("viewBox", "0 0 %d %d" % image.get_size()).strip())]
+    k = float(re.match(r"[\d.]+", racine.get("width", str(vue[2]))).group()) / (vue[2] or 1)
+    pygame.font.init()
+
+    def composer(m, transformation):
+        for nom, valeurs in re.findall(r"(\w+)\s*\(([^)]*)\)", transformation or ""):
+            v = [float(n) for n in re.split(r"[\s,]+", valeurs.strip())]
+            if nom == "translate":
+                n = [1, 0, 0, 1, v[0], v[1] if len(v) > 1 else 0]
+            elif nom == "scale":
+                n = [v[0], 0, 0, v[-1], 0, 0]
+            elif nom == "rotate":
+                c, s = math.cos(math.radians(v[0])), math.sin(math.radians(v[0]))
+                n = [c, s, -s, c, 0, 0]
+            elif nom == "matrix":
+                n = v
+            else:
+                continue
+            m = [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3],
+                 m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+        return m
+
+    def parcourir(noeud, m, herite):
+        m = composer(m, noeud.get("transform"))
+        herite = dict(herite, **{a: noeud.get(a) for a in ("fill", "font-size", "font-family", "font-weight")
+                                 if noeud.get(a)})
+        if noeud.tag.endswith("}text") or noeud.tag == "text":
+            taille = float(re.match(r"[\d.]+", herite.get("font-size", "16")).group())
+            grossi = math.hypot(m[0], m[1]) or 1
+            police = pygame.font.SysFont(
+                {"Sans Serif": "notosans,segoeui,arial,dejavusans", "Serif": "georgia,dejavuserif",
+                 "Handwriting": "segoeprint,comicsansms", "Marker": "comicsansms", "Curly": "comicsansms",
+                 "Pixel": "couriernew,dejavusansmono"}.get(herite.get("font-family"), "arial,dejavusans"),
+                100, bold=herite.get("font-weight") == "bold")
+            # La taille d'une police pygame compte tout le dessin : on vise la même largeur que Scratch.
+            facteur = taille * grossi / 100
+            y = 0
+            for bout in ([noeud] if noeud.text and noeud.text.strip() else []) + list(noeud):
+                y += float(re.match(r"-?[\d.]+", bout.get("dy", "0")).group())
+                x = float(re.match(r"-?[\d.]+", bout.get("x", "0")).group())
+                if not (bout.text or "").strip():
+                    continue
+                try:
+                    couleur = pygame.Color(herite.get("fill", "#000000"))
+                except ValueError:
+                    couleur = pygame.Color(0, 0, 0)
+                dessin = police.render(bout.text, True, couleur)
+                l, h = dessin.get_width() * facteur, dessin.get_height() * facteur
+                dessin = pygame.transform.smoothscale(dessin.convert_alpha() if pygame.display.get_surface()
+                                                      else dessin, (max(1, round(l)), max(1, round(h))))
+                haut = y * grossi - police.get_ascent() * facteur
+                angle = math.atan2(m[1], m[0])
+                cx, cy = x * grossi + l / 2, haut + h / 2
+                px = m[4] + cx * math.cos(angle) - cy * math.sin(angle)
+                py = m[5] + cx * math.sin(angle) + cy * math.cos(angle)
+                if angle:
+                    dessin = pygame.transform.rotate(dessin, -math.degrees(angle))
+                copie.blit(dessin, dessin.get_rect(center=(round(px), round(py))))
+            return
+        for enfant in noeud:
+            parcourir(enfant, m, herite)
+
+    parcourir(racine, [k, 0, 0, k, -vue[0] * k, -vue[1] * k], {})
+    return copie
+
+
+def en_nombre(c):
+    if c.type in ("nombre", "booleen"):
+        return c
+    if c.valeur is not None:
+        n = marquis.nombre(c.valeur)
+        return Code('nombre("%s")' % c.valeur if n in (math.inf, -math.inf) else repr(n), "nombre", ATOME if n >= 0 else MOINS)
+    return Code("nombre(%s)" % c.texte, "nombre")
 
 
 def litteral_texte(t):
@@ -526,10 +1097,10 @@ def propre(n):
     return int(n) if n == int(n) else round(n, 4)
 
 
-def augmenter(nom, v):
+def augmenter(nom, v, signe="+"):
     if re.fullmatch(r"-[\w.]+", v):
-        return "%s -= %s" % (nom, v[1:])
-    return "%s += %s" % (nom, v)
+        return "%s %s= %s" % (nom, "-" if signe == "+" else "+", v[1:])
+    return "%s %s= %s" % (nom, signe, v)
 
 
 def main():

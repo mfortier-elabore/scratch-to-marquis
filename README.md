@@ -2,7 +2,7 @@
 
 Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou un RetroPie.
 
-État : **étape 1**. Un Pong complet en blocs est traduit en Python lisible et se joue comme l'original. Seuls les blocs dont il a besoin, plus quelques-uns, sont traduits. Un bloc inconnu arrête la traduction avec son nom.
+État : **étape 2**. Tous les blocs de base de Scratch sont traduits : mouvement, apparence, sons, événements, clones, capteurs, opérateurs, variables, listes, blocs personnalisés, plus les extensions Stylo et Manette (Gamepad). Un bloc d'une autre extension (musique, vidéo, synthèse vocale) arrête la traduction avec son nom.
 
 ## Essayer
 
@@ -15,14 +15,30 @@ Au premier lancement, `tester.bat` crée un environnement Python privé dans `.v
 
 Ailleurs : `python3 tester.py [projet.sb3]`.
 
-Pour voir ou modifier les blocs, ouvrir `exemples/pong/pong.sb3` dans [TurboWarp](https://desktop.turbowarp.org/).
+Pour voir ou modifier les blocs, ouvrir `exemples/pong/pong.sb3` ou `exemples/casse-briques/casse_briques.sb3` dans [TurboWarp](https://desktop.turbowarp.org/).
+
+Touches du Pong :
 
 | | Joueur 1 | Joueur 2 |
 | --- | --- | --- |
 | Clavier | flèches haut et bas | W et S |
 | Manette | croix ou stick gauche | croix ou stick gauche |
 
-Quitter : Échap, ou Select + Start.
+Casse-Briques : flèches gauche et droite, croix ou stick. Espace ou un bouton pour rejouer.
+
+Dans tous les jeux :
+
+- Quitter : Échap, ou Select + Start.
+- Recommencer comme avec le drapeau vert : F5. Quand le jeu a exécuté « stop tout », Entrée ou Start aussi.
+
+## Ce qui diffère de Scratch
+
+- Les variables « cloud » sont gardées d'une partie à l'autre dans `sauvegarde.json`, à côté du jeu, sans Internet. Un record peut donc survivre à l'arrêt du jeu.
+- Une variable affichée en mode « curseur » montre sa valeur, sans curseur à glisser.
+- Les textes à l'écran et les bulles utilisent la police de pygame.
+- Le bord d'une forme tournée ou vectorielle peut différer d'un pixel. Un contact calculé au pixel près peut alors arriver une image plus tôt ou plus tard.
+- Un costume vectoriel qui contient une photo est refusé, avec son nom : le convertir en bitmap dans l'éditeur.
+- Animer « tournoyer » ou « fisheye » sur une grande image demande beaucoup de calcul au Pi.
 
 ## Sur le RetroPie
 
@@ -33,7 +49,7 @@ Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu
 - `tester.py` prépare `.venv`, traduit et joue. `tester.bat` le lance sous Windows.
 - `traducteur/traduire.py` lit le `.sb3` et écrit le Python.
 - `moteur/marquis.py` est copié avec chaque jeu. Il dépend seulement de pygame, pas de numpy.
-- `exemples/pong/fabriquer_pong.py` recrée `pong.sb3`.
+- `exemples/*/fabriquer_*.py` recrée les projets d'exemple, avec le petit langage de blocs de `exemples/blocs.py`.
 
 ## Tests
 
@@ -43,4 +59,11 @@ Avec un Python qui a pygame, par exemple celui de `.venv` :
 python -m unittest discover tests
 ```
 
-Le test principal rejoue 6000 images avec les mêmes touches que dans le moteur de TurboWarp et exige des positions et des scores identiques. `tests/reference_turbowarp.mjs` régénère cette référence.
+Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, et 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base.
+
+Pour comparer un autre projet, il faut Node, Playwright et le moteur de TurboWarp (voir l'en-tête de `tests/jouer_turbowarp.mjs`) :
+
+```bash
+node tests/jouer_turbowarp.mjs projet.sb3 scenario.json resultat.json
+python tests/comparer.py projet.sb3 scenario.json resultat.json
+```

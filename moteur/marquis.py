@@ -7,9 +7,14 @@ une image, puis on continue ». Les coordonnées sont celles de Scratch :
 Compatible avec Python 3.7 et pygame 2.0 ou plus récent. Aucune autre librairie.
 """
 
+import array
+import colorsys
+import datetime
+import json
 import math
 import os
 import random
+import re
 import sys
 import time
 import traceback
@@ -17,33 +22,61 @@ import traceback
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
-__all__ = ["Jeu", "Sprite", "Scene", "Costume", "quand_drapeau", "quand_recoit",
-           "attendre", "nombre", "texte", "plus_grand", "plus_petit", "egal",
-           "diviser", "modulo", "arrondir", "hasard", "math"]
+__all__ = ["Jeu", "Sprite", "Scene", "Costume", "Liste", "Afficheur",
+           "quand_drapeau", "quand_recoit", "quand_touche", "quand_clique", "quand_clone",
+           "quand_fond", "quand_chrono", "attendre", "SOURIS", "BORD", "AU_HASARD",
+           "nombre", "texte", "vrai", "plus_grand", "plus_petit", "egal", "lettre", "contient",
+           "diviser", "modulo", "arrondir", "plancher", "plafond", "racine", "sinus", "cosinus",
+           "tangente", "arcsinus", "arccosinus", "arctangente", "ln", "log10", "exponentielle",
+           "dix_puissance", "hasard", "maintenant", "jours_depuis_2000", "math"]
+
+SOURIS, BORD, AU_HASARD = "_mouse_", "_edge_", "_random_"
 
 TOUCHES = {
     "espace": pygame.K_SPACE, "haut": pygame.K_UP, "bas": pygame.K_DOWN,
     "gauche": pygame.K_LEFT, "droite": pygame.K_RIGHT, "entrée": pygame.K_RETURN,
 }
+# Noms de Scratch, quand la touche vient d'une variable.
+TOUCHES_ANGLAISES = {
+    "space": pygame.K_SPACE, "up arrow": pygame.K_UP, "down arrow": pygame.K_DOWN,
+    "left arrow": pygame.K_LEFT, "right arrow": pygame.K_RIGHT, "enter": pygame.K_RETURN,
+    "backspace": pygame.K_BACKSPACE, "delete": pygame.K_DELETE, "shift": pygame.K_LSHIFT,
+    "caps lock": pygame.K_CAPSLOCK, "control": pygame.K_LCTRL, "escape": pygame.K_ESCAPE,
+    "insert": pygame.K_INSERT, "home": pygame.K_HOME, "end": pygame.K_END,
+    "page up": pygame.K_PAGEUP, "page down": pygame.K_PAGEDOWN,
+}
 
 
 # ---------------------------------------------------------------- valeurs Scratch
+_NOMBRE = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$|[+-]?Infinity$", re.I)
+
+
+def _lire(v):
+    """Le nombre écrit dans v, ou None si ce n'en est pas un."""
+    if isinstance(v, (int, float)):
+        return None if v != v else v
+    t = v.strip() if isinstance(v, str) else ""
+    if _NOMBRE.match(t):
+        n = float(t)
+        return int(n) if abs(n) < 1e15 and n == int(n) else n
+    if t[:2].lower() == "0x":
+        try:
+            return int(t, 16)
+        except ValueError:
+            pass
+    return None
+
+
 def nombre(v):
     """Lit une valeur comme Scratch : ce qui n'est pas un nombre vaut 0."""
-    if isinstance(v, (int, float)):
-        return 0 if v != v else v
-    try:
-        n = float(v)
-    except (TypeError, ValueError):
-        return 0
-    if n != n:
-        return 0
-    return int(n) if abs(n) < 1e15 and n == int(n) else n
+    return _lire(v) or 0
 
 
 def texte(v):
     if isinstance(v, bool):
         return "true" if v else "false"
+    if isinstance(v, int) and abs(v) >= 10 ** 21:
+        v = float(v) if abs(v) < 10 ** 308 else math.copysign(math.inf, v)
     if isinstance(v, float):
         if v != v:
             return "NaN"
@@ -51,25 +84,41 @@ def texte(v):
             return "Infinity" if v > 0 else "-Infinity"
         if v == int(v) and abs(v) < 1e21:
             return str(int(v))
+        t = repr(v)
+        if "e-" in t:
+            if abs(v) >= 1e-6:
+                return ("%.20f" % v)[:22].rstrip("0")
+            return t.replace("e-0", "e-")
+        return t
     return str(v)
+
+
+def vrai(v):
+    if isinstance(v, str):
+        return v.lower() not in ("", "0", "false")
+    return bool(v)
 
 
 def _comparer(a, b):
     """Négatif, zéro ou positif. En nombres si possible, sinon en texte."""
-    try:
-        if texte(a).strip() and texte(b).strip():
-            x, y = float(a), float(b)
-            if x == x and y == y:
-                return (x > y) - (x < y)
-    except (TypeError, ValueError):
-        pass
-    x, y = texte(a).lower(), texte(b).lower()
+    x, y = _lire(a), _lire(b)
+    if x is None or y is None:
+        x, y = texte(a).lower(), texte(b).lower()
     return (x > y) - (x < y)
 
 
 def plus_grand(a, b): return _comparer(a, b) > 0
 def plus_petit(a, b): return _comparer(a, b) < 0
 def egal(a, b): return _comparer(a, b) == 0
+
+
+def lettre(position, v):
+    t, i = texte(v), plancher(position) - 1
+    return t[i] if 0 <= i < len(t) else ""
+
+
+def contient(a, b):
+    return texte(b).lower() in texte(a).lower()
 
 
 def diviser(a, b):
@@ -82,30 +131,147 @@ def modulo(a, b):
     return a % b if b else 0
 
 
-def arrondir(n):
-    return math.floor(n + 0.5)
+def _entier(fonction):
+    """L'infini n'a pas d'entier voisin : on le laisse passer au lieu de planter."""
+    def calculer(n):
+        return fonction(n) if math.isfinite(n) else (n if n == n else 0)
+    return calculer
 
 
-def hasard(a, b):
+plancher, plafond = _entier(math.floor), _entier(math.ceil)
+arrondir = _entier(lambda n: math.floor(n + 0.5))
+
+
+def racine(n): return math.sqrt(n) if n >= 0 else 0
+def sinus(degres): return round(math.sin(math.radians(degres)), 10)
+def cosinus(degres): return round(math.cos(math.radians(degres)), 10)
+def arcsinus(n): return math.degrees(math.asin(n)) if -1 <= n <= 1 else 0
+def arccosinus(n): return math.degrees(math.acos(n)) if -1 <= n <= 1 else 0
+def arctangente(n): return math.degrees(math.atan(n))
+def ln(n): return math.log(n) if n > 0 else (-math.inf if n == 0 else 0)
+def log10(n): return math.log10(n) if n > 0 else (-math.inf if n == 0 else 0)
+
+
+def tangente(degres):
+    if degres % 180 == 90:
+        return math.inf if degres % 360 == 90 else -math.inf
+    return round(math.tan(math.radians(degres)), 10)
+
+
+def exponentielle(n):
+    return math.exp(n) if n < 709 else math.inf
+
+
+def dix_puissance(n):
+    return 10 ** n if n < 308 else math.inf
+
+
+def hasard(a, b, decimales=False):
     a, b = min(a, b), max(a, b)
-    if a == int(a) and b == int(b):
-        return random.randint(int(a), int(b))
-    return random.uniform(a, b)
+    if not decimales and a == plancher(a) and b == plancher(b):
+        return a + math.floor(random.random() * (b - a + 1))
+    return a + random.random() * (b - a)
+
+
+def maintenant(quoi):
+    d = datetime.datetime.now()
+    return {"année": d.year, "mois": d.month, "jour": d.day, "heure": d.hour, "minute": d.minute,
+            "seconde": d.second, "jour de la semaine": d.isoweekday() % 7 + 1}[quoi]
+
+
+def jours_depuis_2000():
+    return (datetime.datetime.now() - datetime.datetime(2000, 1, 1)).total_seconds() / 86400
+
+
+class Liste(list):
+    """Une liste Scratch. C'est aussi une liste Python, mais ces méthodes
+    comptent à partir de 1 et acceptent "last", "random" et "all"."""
+
+    LIMITE = 200000
+
+    def _index(self, i, longueur):
+        """Position Python, ou None si elle n'existe pas."""
+        if i == "last":
+            i = longueur
+        elif i in ("random", "any"):
+            i = 1 + math.floor(random.random() * longueur)
+        i = plancher(nombre(i))
+        return i - 1 if 1 <= i <= longueur else None
+
+    def ajouter(self, v):
+        if len(self) < self.LIMITE:
+            self.append(v)
+
+    def supprimer(self, i):
+        if i == "all":
+            return self.clear()
+        i = self._index(i, len(self))
+        if i is not None:
+            del self[i]
+
+    def vider(self):
+        self.clear()
+
+    def inserer(self, i, v):
+        i = self._index(i, len(self) + 1)
+        if i is not None and len(self) < self.LIMITE:
+            self.insert(i, v)
+
+    def remplacer(self, i, v):
+        i = self._index(i, len(self))
+        if i is not None:
+            self[i] = v
+
+    def element(self, i):
+        i = self._index(i, len(self))
+        return "" if i is None else self[i]
+
+    def position(self, v):
+        """Où est cette valeur, à partir de 1. 0 si elle n'y est pas."""
+        for i, x in enumerate(self):
+            if egal(x, v):
+                return i + 1
+        return 0
+
+    def contient(self, v):
+        return self.position(v) > 0
+
+    def __str__(self):
+        colle = all(isinstance(x, str) and len(x) == 1 for x in self)
+        return ("" if colle else " ").join(texte(x) for x in self)
 
 
 # ----------------------------------------------------------------------- scripts
-def quand_drapeau(methode):
-    """Le script démarre avec le jeu."""
-    methode.declencheur = ("drapeau", None)
-    return methode
+def _declencheur(genre, valeur=None):
+    def decorer(methode):
+        methode.declencheur = (genre, valeur)
+        return methode
+    return decorer
 
 
 def quand_recoit(message):
     """Le script démarre quand ce message est envoyé."""
-    def decorer(methode):
-        methode.declencheur = ("message", message.lower())
-        return methode
-    return decorer
+    return _declencheur("message", message.lower())
+
+
+def quand_touche(touche):
+    """Le script démarre quand on appuie sur cette touche."""
+    return _declencheur("touche", touche)
+
+
+def quand_fond(nom):
+    """Le script démarre quand cet arrière-plan apparaît."""
+    return _declencheur("fond", nom.lower())
+
+
+def quand_chrono(secondes):
+    """Le script démarre quand le chronomètre dépasse cette valeur."""
+    return _declencheur("chrono", secondes)
+
+
+quand_drapeau = _declencheur("drapeau")  # démarre avec le jeu
+quand_clique = _declencheur("clic")      # démarre quand on clique le sprite
+quand_clone = _declencheur("clone")      # démarre dans chaque nouveau clone
 
 
 class attendre:
@@ -113,6 +279,17 @@ class attendre:
 
     def __init__(self, secondes):
         self.secondes = max(0, secondes)
+
+
+class _Patienter(attendre):
+    """Attend un événement extérieur, comme la fin d'un son."""
+
+    def __init__(self):
+        self.secondes = 0
+
+
+class _ArretScript(Exception):
+    """Termine le script en cours, même au fond d'un bloc personnalisé."""
 
 
 class _Fil:
@@ -125,87 +302,314 @@ class _Fil:
         # Un script sans `yield` est une méthode ordinaire, lancée à son tour.
         self.etapes = None
 
-    def avancer(self, maintenant):
+    def avancer(self, jeu):
         """Roule jusqu'au prochain `yield`. Renvoie True si le script est actif."""
+        maintenant = jeu.horloge()
         if self.reveil is not None:
             if maintenant < self.reveil:
                 return False
             self.reveil = None
-        if self.etapes is None:
-            self.etapes = self.methode(self.sprite)
-            if self.etapes is None:
-                self.fini = True
-                return True
+        jeu._fil_actif, jeu._debut_fil = self, maintenant
         try:
+            if self.etapes is None:
+                self.etapes = self.methode(self.sprite)
+                if self.etapes is None:
+                    self.fini = True
+                    return True
             pause = next(self.etapes)
-        except StopIteration:
+        except (StopIteration, _ArretScript):
             self.fini = True
             return True
         if isinstance(pause, attendre):
             self.reveil = maintenant + pause.secondes
+            if type(pause) is attendre:
+                jeu.a_redessiner = True
             return False
         return True
 
 
-# ----------------------------------------------------------------------- sprites
+# ---------------------------------------------------------------------- costumes
+EFFETS = ("couleur", "fisheye", "tournoyer", "pixelisation", "mosaïque", "luminosité", "fantôme")
+
+
+def _repeindre(image, changer):
+    """Copie d'une image où `changer(pixels, largeur, hauteur)` refait les pixels."""
+    l, h = image.get_size()
+    pixels = memoryview(pygame.image.tostring(image, "RGBA")).cast("I")
+    neuve = array.array("I", changer(pixels, l, h))
+    return pygame.image.fromstring(neuve.tobytes(), (l, h), "RGBA").convert_alpha()
+
+
+def _teinter(valeur):
+    def changer(pixels, l, h):
+        table = {}
+        for p in set(pixels):
+            r, v, b, a = p.to_bytes(4, sys.byteorder)
+            t, s, lum = colorsys.rgb_to_hsv(r / 255, v / 255, b / 255)
+            # Un gris n'a pas de teinte : Scratch lui en donne une petite.
+            if lum < 0.055:
+                t, s, lum = 0, 1, 0.055
+            elif s < 0.09:
+                t, s = 0, 0.09
+            c = colorsys.hsv_to_rgb((t + valeur / 200) % 1, s, lum)
+            table[p] = int.from_bytes([int(x * 255 + 0.5) for x in c] + [a], sys.byteorder)
+        return [table[p] for p in pixels]
+    return changer
+
+
+def _tuiles(mosaique):
+    return max(1, min(512, arrondir((abs(mosaique) + 10) / 10)))
+
+
+def _repeter(u, taille, tuiles, grain):
+    """La mosaïque puis la pixelisation, sur une coordonnée entre 0 et 1."""
+    u = u * tuiles % 1
+    return (math.floor(u * taille / grain) + 0.5) * grain / taille if grain else u
+
+
+def _deformer(echelle, fisheye, tournoyer, pixelisation, mosaique):
+    """Chaque pixel va chercher sa couleur ailleurs dans l'image."""
+    tuiles = _tuiles(mosaique)
+    grain, bombe, angle = abs(pixelisation) / 10 * echelle, max(0, (fisheye + 100) / 100), math.radians(-tournoyer)
+
+    def changer(pixels, l, h):
+        for y in range(h):
+            for x in range(l):
+                u = 2 * _repeter((x + 0.5) / l, l, tuiles, grain) - 1
+                v = 2 * _repeter((y + 0.5) / h, h, tuiles, grain) - 1
+                r = math.hypot(u, v)
+                if angle and r < 1:
+                    a = angle * (1 - r) ** 2
+                    u, v = u * math.cos(a) + v * math.sin(a), v * math.cos(a) - u * math.sin(a)
+                if bombe != 1 and 0 < r < 1:
+                    k = r ** (bombe - 1)
+                    u, v = u * k, v * k
+                i, j = math.floor((u + 1) / 2 * l), math.floor((v + 1) / 2 * h)
+                yield pixels[j * l + i] if 0 <= i < l and 0 <= j < h else 0
+    return changer
+
+
 class Costume:
-    def __init__(self, nom, fichier, centre):
-        self.nom, self.fichier, self.centre = nom, fichier, centre
-        self._pretes = {}
+    """Une image. `echelle` vaut 2 si elle est dessinée deux fois plus grande."""
 
-    def charger(self, dossier, opaque=False):
-        image = pygame.image.load(os.path.join(dossier, self.fichier))
-        # Un fond opaque se copie beaucoup plus vite qu'une image transparente.
-        self.image = image.convert() if opaque else image.convert_alpha()
+    GARDEES = 800  # images prêtes gardées en mémoire
 
-    def pret(self, taille, direction):
+    def __init__(self, nom, fichier, centre, echelle=1):
+        self.nom, self.fichier, self.centre, self.echelle = nom, fichier, centre, echelle
+        self.vectoriel = ".svg." in fichier
+        self._pretes, self._bornes, self._rangees, self._deformees = {}, {}, None, {}
+
+    def charger(self, dossier):
+        self.image = pygame.image.load(os.path.join(dossier, self.fichier)).convert_alpha()
+        self.taille = [t / self.echelle for t in self.image.get_size()]
+
+    def pret(self, taille, direction, miroir=False, effets=()):
         """(image, centre, forme de collision), calculés une fois puis gardés."""
-        cle = (round(taille, 1), round(direction) % 360)
+        cle = (round(taille, 1), round(direction) % 360, miroir, effets)
         if cle not in self._pretes:
-            image, (cx, cy) = self.image, self.centre
-            largeur, hauteur = image.get_size()
-            if cle[0] != 100:
-                k = cle[0] / 100
-                image = pygame.transform.scale(
-                    image, (max(1, round(largeur * k)), max(1, round(hauteur * k))))
-                largeur, hauteur, cx, cy = largeur * k, hauteur * k, cx * k, cy * k
-            if cle[1] != 90:
-                angle = 90 - cle[1]
-                decalage = pygame.math.Vector2(largeur / 2 - cx, hauteur / 2 - cy).rotate(-angle)
-                image = pygame.transform.rotate(image, angle)
-                cx = image.get_width() / 2 - decalage.x
-                cy = image.get_height() / 2 - decalage.y
-            self._pretes[cle] = (image, cx, cy, _forme(image, cx, cy))
+            if len(self._pretes) >= self.GARDEES:
+                self._pretes.clear()
+            source = self._deformee(*effets[1:5]) if effets and any(effets[1:5]) else self.image
+            vue = self._colorer(source, effets[0], *effets[5:]) if effets else source
+            image, cx, cy = self._tourner(vue, *cle[:3])
+            if cle[1] == 90:
+                forme = self._forme(cle[0] / 100, miroir, effets)
+            else:
+                # Un sprite transparent se touche encore : on part de l'image sans couleur.
+                tournee = image if vue is source else self._tourner(source, *cle[:3])[0]
+                forme = (pygame.mask.from_surface(tournee, 0), math.ceil(-cx), math.ceil(-cy))
+            self._pretes[cle] = (image, cx, cy, forme)
         return self._pretes[cle]
 
+    def _tourner(self, image, taille, direction, miroir):
+        k = taille / 100
+        largeur, hauteur = self.taille[0] * k, self.taille[1] * k
+        cx, cy = self.centre[0] * k, self.centre[1] * k
+        voulue = (max(1, round(largeur)), max(1, round(hauteur)))
+        if image.get_size() != voulue:
+            lisse = voulue[0] < image.get_width()
+            image = (pygame.transform.smoothscale if lisse else pygame.transform.scale)(image, voulue)
+        if miroir:
+            image, cx = pygame.transform.flip(image, True, False), largeur - cx
+        if direction != 90:
+            angle = 90 - direction
+            decalage = pygame.math.Vector2(largeur / 2 - cx, hauteur / 2 - cy).rotate(-angle)
+            image = pygame.transform.rotate(image, angle)
+            cx = image.get_width() / 2 - decalage.x
+            cy = image.get_height() / 2 - decalage.y
+        return image, cx, cy
 
-def _forme(image, cx, cy):
-    """Les pixels touchables d'une image, et la position du premier par rapport
-    au centre du sprite. Scratch teste les coordonnées entières et étire un peu
-    l'image pour le faire, donc une forme déborde d'un pixel d'un côté."""
-    def colonnes(taille, centre):
-        debut = math.ceil(-centre)
-        sources, i = [], debut
-        while True:
-            source = math.floor((i + centre) / taille * (2 * taille - 1)) // 2
-            if source >= taille:
-                return debut, sources
-            sources.append(source)
-            i += 1
+    def _points(self, k, miroir, effets):
+        """Où Scratch regarde dans l'image quand il teste une collision : les
+        points entiers, en étirant un peu l'image. Une forme peut donc déborder
+        d'un pixel d'un côté. Renvoie (x0, colonnes, y0, rangées)."""
+        tuiles, grain = (_tuiles(effets[4]), abs(effets[3]) / 10) if effets else (1, 0)
 
-    largeur, hauteur = image.get_size()
-    x0, xs = colonnes(largeur, cx)
-    y0, ys = colonnes(hauteur, cy)
-    brute = image.convert_alpha()
-    brute.set_alpha(None)  # copier la transparence telle quelle, sans mélanger
-    large = pygame.Surface((len(xs), hauteur), pygame.SRCALPHA)
+        def sources(taille, centre, pixels, retourne=False):
+            trouvees = []
+            n = pixels * (1 if self.vectoriel else 2)  # Scratch double les images bitmap
+            grandeur, c = taille * k or 1, centre * k
+            for i in range(math.floor(-grandeur - abs(c)) - 1, math.ceil(grandeur + abs(c)) + 2):
+                u = ((c - i) if retourne else (i + c)) / grandeur
+                if 0 <= u < 1:
+                    u = _repeter(u, taille, tuiles, grain)
+                source = math.floor(u * (n - 1))
+                if u >= 0 and source < n:
+                    trouvees.append((i, source if self.vectoriel else source // 2))
+            return trouvees[0][0] if trouvees else 0, [t[1] for t in trouvees] or [0]
+
+        return (sources(self.taille[0], self.centre[0], self.image.get_width(), miroir)
+                + sources(self.taille[1], self.centre[1], self.image.get_height()))
+
+    def _forme(self, k, miroir, effets):
+        """Les pixels touchables, et la position du premier par rapport au
+        centre du sprite."""
+        x0, xs, y0, ys = self._points(k, miroir, effets)
+        tordus = effets[1:3] if effets else (0, 0)
+        image = self._deformee(*tordus + (0, 0)) if any(tordus) else self.image
+        pixels = pygame.mask.from_surface(image, 0)
+        if self.vectoriel and (effets and any(effets[1:5]) or not 0.99 < k < 1.01):
+            # Un point touche alors aussi quand un pixel voisin est visible.
+            proches = pygame.mask.Mask(pixels.get_size())
+            for d in ((0, 0), (-1, 0), (0, -1), (-1, -1)):
+                proches.draw(pixels, d)
+            pixels = proches
+        blanc = pixels.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 255))
+        return pygame.mask.from_threshold(_etirer(blanc, xs, ys), (255, 255, 255), (1, 1, 1, 255)), x0, y0
+
+    def couleurs(self, taille, direction, miroir=False, effets=()):
+        """(image, x, y) des couleurs touchables, placées comme les collisions."""
+        cle = ("couleurs", round(taille, 1), round(direction) % 360, miroir, effets)
+        if cle not in self._pretes:
+            if cle[2] == 90:
+                x0, xs, y0, ys = self._points(cle[1] / 100, miroir, effets)
+                tordus = effets[1:3] if effets else (0, 0)
+                image = self._deformee(*tordus + (0, 0)) if any(tordus) else self.image
+                if effets:
+                    image = self._colorer(image, effets[0], *effets[5:])
+                self._pretes[cle] = _etirer(image, xs, ys), x0, y0
+            else:
+                image, cx, cy, _ = self.pret(taille, direction, miroir, effets)
+                self._pretes[cle] = image, math.ceil(-cx), math.ceil(-cy)
+        return self._pretes[cle]
+
+    def _deformee(self, *effets):
+        if effets not in self._deformees:
+            fisheye, tournoyer, pixelisation, mosaique = effets
+            if fisheye or tournoyer:
+                self._deformees[effets] = _repeindre(self.image, _deformer(self.echelle, *effets))
+            else:  # il suffit de répéter des colonnes et des rangées : beaucoup plus rapide
+                tuiles, grain = _tuiles(mosaique), abs(pixelisation) / 10 * self.echelle
+                xs, ys = [[min(n - 1, math.floor(_repeter((i + 0.5) / n, n, tuiles, grain) * n)) for i in range(n)]
+                          for n in self.image.get_size()]
+                self._deformees[effets] = _etirer(self.image, xs, ys)
+        return self._deformees[effets]
+
+    def _colorer(self, image, couleur, luminosite, fantome):
+        if couleur:
+            image = _repeindre(image, _teinter(couleur))
+        if luminosite or fantome:
+            image = image.copy()
+        if luminosite:
+            v = int(abs(luminosite) * 2.55)
+            image.fill((v, v, v), special_flags=pygame.BLEND_RGB_ADD if luminosite > 0 else pygame.BLEND_RGB_SUB)
+        if fantome:
+            image.fill((255, 255, 255, int(255 * (1 - fantome / 100))), special_flags=pygame.BLEND_RGBA_MULT)
+        return image
+
+    def bornes(self, taille, direction, miroir, serrees):
+        """(gauche, droite, bas, haut) autour du centre du sprite. Serrées sur
+        les pixels visibles, ou larges sur l'image complète."""
+        cle = (taille, direction, miroir, serrees)
+        if cle not in self._bornes:
+            if len(self._bornes) >= self.GARDEES:
+                self._bornes.clear()
+            points = self._contour() if serrees else [(x, y) for x in (0, self.taille[0]) for y in (0, self.taille[1])]
+            xs, ys = zip(*self._placer(points or [self.centre], taille, direction, miroir))
+            self._bornes[cle] = min(xs), max(xs), min(ys), max(ys)
+        return self._bornes[cle]
+
+    def tranche_du_haut(self, taille, direction, miroir):
+        """(gauche, droite, bas) des huit derniers pixels en haut de l'image."""
+        cle = (taille, direction, miroir, "haut")
+        if cle not in self._bornes:
+            points = self._placer(self._contour() or [self.centre], taille, direction, miroir)
+            sommet = max(y for _, y in points)
+            xs, ys = zip(*[(x, y) for x, y in points if y > sommet - 8])
+            self._bornes[cle] = min(xs), max(xs), min(ys)
+        return self._bornes[cle]
+
+    def _placer(self, points, taille, direction, miroir):
+        """Des points de l'image, placés autour du centre du sprite."""
+        k, a = taille / 100, math.radians(90 - direction)
+        c, s = math.cos(a) * k, math.sin(a) * k
+        places = [((x - self.centre[0]) * (-1 if miroir else 1), self.centre[1] - y) for x, y in points]
+        return [(dx * c - dy * s, dx * s + dy * c) for dx, dy in places]
+
+    def _contour(self):
+        """Le premier et le dernier point de chaque rangée, mesurés comme Scratch :
+        un point touche si un des quatre pixels autour est visible."""
+        if self._rangees is None:
+            l, h = self.image.get_size()
+            large, haut = self.taille
+            bouts = []
+            for y in range(h):
+                r = self.image.subsurface((0, y, l, 1)).get_bounding_rect()
+                bouts.append((r.left, r.right - 1) if r.w else None)
+            colonnes = [math.floor(x / large * (l - 1)) for x in range(math.ceil(large))]
+            self._rangees = []
+            for y in range(math.ceil(haut)):
+                source = math.floor(y / haut * (h - 1))
+                voisines = [b for b in bouts[source:source + 2] if b]
+                if voisines:
+                    g, d = min(b[0] for b in voisines), max(b[1] for b in voisines)
+                    dedans = [x for x, c in enumerate(colonnes) if g - 1 <= c <= d] or [0]
+                    self._rangees += [(dedans[0] + 0.5, y + 0.5), (dedans[-1] + 0.5, y + 0.5)]
+        return self._rangees
+
+
+def _etirer(image, xs, ys):
+    """L'image faite de ces colonnes et de ces rangées, sans mélanger de pixels."""
+    l, h = image.get_size()
+    ancien, _ = image.get_alpha(), image.set_alpha(None)  # copier la transparence telle quelle
+    etiree = pygame.Surface((len(xs), h), pygame.SRCALPHA)
     for i, source in enumerate(xs):
-        large.blit(brute, (i, 0), (source, 0, 1, hauteur))
-    large.set_alpha(None)
+        etiree.blit(image, (i, 0), (source, 0, 1, h))
+    image.set_alpha(ancien)
+    etiree.set_alpha(None)
     finale = pygame.Surface((len(xs), len(ys)), pygame.SRCALPHA)
     for i, source in enumerate(ys):
-        finale.blit(large, (0, i), (0, source, len(xs), 1))
-    return pygame.mask.from_surface(finale, 0), x0, y0
+        finale.blit(etiree, (0, i), (0, source, len(xs), 1))
+    return finale
+
+
+def _couleur(v):
+    """« #ff8800 » ou un nombre comme Scratch, vers (rouge, vert, bleu)."""
+    if isinstance(v, str) and v.startswith("#"):
+        try:
+            return tuple(pygame.Color(v))[:3]
+        except ValueError:
+            return 0, 0, 0
+    n = int(nombre(v))
+    return n >> 16 & 255, n >> 8 & 255, n & 255
+
+
+# ----------------------------------------------------------------------- sprites
+class _Stylo:
+    """Le stylo d'un sprite. Teinte, saturation, etc. vont de 0 à 100."""
+
+    def __init__(self):
+        self.baisse, self.taille = False, 1
+        self.reglages = {"teinte": 200 / 3, "saturation": 100, "luminosité": 100, "transparence": 0}
+
+    def copier(self):
+        s = _Stylo()
+        s.baisse, s.taille, s.reglages = self.baisse, self.taille, dict(self.reglages)
+        return s
+
+    def couleur(self):
+        t, s, l, a = (self.reglages[n] / 100 for n in ("teinte", "saturation", "luminosité", "transparence"))
+        return [int(c * 255) for c in colorsys.hsv_to_rgb(t % 1, s, l)] + [round(255 * (1 - a))]
 
 
 class Sprite:
@@ -214,52 +618,170 @@ class Sprite:
     depart = {}
 
     def __init__(self, jeu):
-        self.jeu = jeu
-        self._x, self._y = self.depart.get("x", 0), self.depart.get("y", 0)
-        self._visible = self.depart.get("visible", True)
-        self._taille = self.depart.get("taille", 100)
-        self._direction = self.depart.get("direction", 90)
-        self._costume = self.depart.get("costume", 1) - 1
+        d = self.depart
+        self.jeu, self.est_clone = jeu, False
+        self._x, self._y = d.get("x", 0), d.get("y", 0)
+        self._visible = d.get("visible", True)
+        self._taille = d.get("taille", 100)
+        self._direction = d.get("direction", 90)
+        self._style = d.get("style_rotation", "libre")
+        self._costume = d.get("costume", 1) - 1
+        self._volume, self._effets_son = d.get("volume", 100), {"hauteur": 0, "gauche-droite": 0}
+        self.glissable = d.get("glissable", False)
+        self._effets = {}
+        self._stylo = _Stylo()
+        self._canaux, self._bulle = {}, None
+        self._image = None       # résultat gardé de _pret()
+        for nom, v in vars(type(self)).items():
+            if isinstance(v, Liste):
+                setattr(self, nom, Liste(v))
 
     # --- mouvement
     @property
-    def x(self): return self._x
+    def x(self):
+        r = round(self._x)
+        return r if abs(self._x - r) < 1e-9 else self._x
 
     @x.setter
     def x(self, v): self.aller_a(v, self._y)
 
     @property
-    def y(self): return self._y
+    def y(self):
+        r = round(self._y)
+        return r if abs(self._y - r) < 1e-9 else self._y
 
     @y.setter
     def y(self, v): self.aller_a(self._x, v)
 
     def aller_a(self, x, y):
+        avant = self._x, self._y
         if self.jeu.cloture:
             x, y = self._cloturer(x, y)
         self._x, self._y = x, y
-        self._bouge()
+        if self._stylo.baisse:
+            self.jeu._tracer(avant, (x, y), self._stylo)
+        self._change()
+
+    def avancer(self, pas):
+        a = math.radians(90 - self._direction)
+        self.aller_a(self._x + pas * math.cos(a), self._y + pas * math.sin(a))
+
+    def aller_vers(self, but):
+        """But : le nom d'un sprite, SOURIS ou AU_HASARD."""
+        p = self.jeu._ou(but)
+        if p:
+            self.aller_a(*p)
+
+    def glisser(self, secondes, x, y):
+        """Glisse jusqu'à (x, y). À appeler avec `yield from`."""
+        if secondes > 0:
+            x0, y0, debut = self._x, self._y, self.jeu.horloge()
+            yield
+            while True:
+                t = (self.jeu.horloge() - debut) / secondes
+                if t >= 1:
+                    break
+                self.aller_a(x0 + t * (x - x0), y0 + t * (y - y0))
+                yield
+        self.aller_a(x, y)
+
+    def glisser_vers(self, secondes, but):
+        p = self.jeu._ou(but)
+        if p:
+            yield from self.glisser(secondes, *p)
+
+    @property
+    def direction(self): return self._direction
+
+    @direction.setter
+    def direction(self, v):
+        if math.isfinite(v):
+            self._direction = v - math.floor((v + 179) / 360) * 360
+            self._change(image=True)
+
+    def regarder(self, but):
+        """S'oriente vers un sprite, SOURIS ou AU_HASARD."""
+        if but == AU_HASARD:
+            self.direction = arrondir(random.random() * 360) - 180
+            return
+        p = self.jeu._ou(but)
+        if p:
+            self.direction = 90 - math.degrees(math.atan2(p[1] - self._y, p[0] - self._x))
+
+    @property
+    def style_rotation(self): return self._style
+
+    @style_rotation.setter
+    def style_rotation(self, v):
+        """« libre », « gauche-droite » ou « fixe »."""
+        self._style = v
+        self._change(image=True)
+
+    def rebondir_si_bord(self):
+        g, d, b, h = self._limites(serrees=True)
+        large, haut = self.jeu.largeur / 2, self.jeu.hauteur / 2
+        bords = [(max(0, large + g), "gauche"), (max(0, haut - h), "haut"),
+                 (max(0, large - d), "droite"), (max(0, haut + b), "bas")]
+        distance, bord = min(bords, key=lambda x: x[0])
+        if distance > 0:
+            return
+        a = math.radians(90 - self._direction)
+        dx, dy = math.cos(a), -math.sin(a)
+        if bord == "gauche":
+            dx = max(0.2, abs(dx))
+        elif bord == "droite":
+            dx = -max(0.2, abs(dx))
+        elif bord == "haut":
+            dy = max(0.2, abs(dy))
+        else:
+            dy = -max(0.2, abs(dy))
+        self.direction = math.degrees(math.atan2(dy, dx)) + 90
+        g, d, b, h = self._limites(serrees=True)
+        self.aller_a(self._x + max(0, -large - g) + min(0, large - d),
+                     self._y + min(0, haut - h) + max(0, -haut - b))
+
+    def _limites(self, serrees=False):
+        """(gauche, droite, bas, haut) du sprite dans la scène."""
+        g, d, b, h = self.costumes[self._costume].bornes(self._taille, *self._orientation(), serrees)
+        x, y = arrondir(self._x), arrondir(self._y)  # Scratch dessine au pixel entier
+        return x + g, x + d, y + b, y + h
+
+    def _haut_du_corps(self):
+        """(gauche, droite, bas) de la tranche du haut : la bulle s'y accroche."""
+        g, d, b = self.costumes[self._costume].tranche_du_haut(self._taille, *self._orientation())
+        x, y = arrondir(self._x), arrondir(self._y)
+        return x + g, x + d, y + b
 
     def _cloturer(self, x, y):
         """Comme Scratch, garde un bout du sprite à l'écran."""
-        r = self._rect(x, y)
-        marge = min(15, min(r.w, r.h) // 2)
-        large, haut = self.jeu.largeur, self.jeu.hauteur
-        x += max(0, marge - r.right) - max(0, r.left - (large - marge))
-        y -= max(0, marge - r.bottom) - max(0, r.top - (haut - marge))
+        ici_x, ici_y = arrondir(self._x), arrondir(self._y)
+        g, d, b, h = self._limites()
+        marge = min(15, math.floor(min(d - g, h - b) / 2))
+        sx, sy = self.jeu.largeur / 2 - marge, self.jeu.hauteur / 2 - marge
+        dx, dy = x - ici_x, y - ici_y
+        if d + dx < -sx:
+            x = math.ceil(ici_x - (sx + d))
+        elif g + dx > sx:
+            x = math.floor(ici_x + (sx - g))
+        if h + dy < -sy:
+            y = math.ceil(ici_y - (sy + h))
+        elif b + dy > sy:
+            y = math.floor(ici_y + (sy - b))
         return x, y
 
-    def _bouge(self):
+    def _change(self, image=False):
+        if image:
+            self._image = None
         if self._visible:
             self.jeu.a_redessiner = True
 
     # --- apparence
-    def montrer(self):
-        self._visible = self.jeu.a_redessiner = True
+    def montrer(self): self._montrer(True)
+    def cacher(self): self._montrer(False)
 
-    def cacher(self):
-        self._visible = False
-        self.jeu.a_redessiner = True
+    def _montrer(self, visible):
+        self.jeu.a_redessiner = self.jeu.a_redessiner or visible
+        self._visible = visible
 
     @property
     def costume(self): return self._costume + 1
@@ -270,41 +792,136 @@ class Sprite:
         if not isinstance(v, (int, float)):
             noms = [c.nom for c in self.costumes]
             if v in noms:
-                self._costume = noms.index(v)
-                return self._bouge()
-            try:
-                v = float(v)
-            except ValueError:
-                return None
-        if math.isfinite(v):
-            self._costume = (arrondir(v) - 1) % len(self.costumes)
-        self._bouge()
+                v = noms.index(v) + 1
+            elif v in ("next costume", "next backdrop"):
+                v = self.costume + 1
+            elif v in ("previous costume", "previous backdrop"):
+                v = self.costume - 1
+            else:
+                v = _lire(v)
+                if v is None:
+                    return
+        self._costume = (arrondir(v) - 1) % len(self.costumes) if math.isfinite(v) else 0
+        self._change(image=True)
+
+    @property
+    def nom_costume(self): return self.costumes[self._costume].nom
+
+    @property
+    def taille(self): return self._taille
+
+    @taille.setter
+    def taille(self, v):
+        if self.jeu.limites:
+            l, h = self.costumes[self._costume].taille
+            petit = min(1, max(5 / l, 5 / h))
+            grand = min(1.5 * self.jeu.largeur / l, 1.5 * self.jeu.hauteur / h)
+            v = min(max(v / 100, petit), grand) * 100
+        self._taille = max(0, v)
+        self._change(image=True)
+
+    def mettre_effet(self, nom, v):
+        """Effets : couleur, fisheye, tournoyer, pixelisation, mosaïque, luminosité, fantôme."""
+        if nom == "fantôme":
+            v = min(max(v, 0), 100)
+        elif nom == "luminosité":
+            v = min(max(v, -100), 100)
+        self._effets[nom] = v
+        self._change(image=True)
+
+    def changer_effet(self, nom, v):
+        self.mettre_effet(nom, self._effets.get(nom, 0) + v)
+
+    def annuler_effets(self):
+        self._effets = {}
+        self._change(image=True)
+
+    def premier_plan(self): self.jeu._deplacer_plan(self, math.inf)
+    def arriere_plan(self): self.jeu._deplacer_plan(self, -math.inf)
+    def avancer_plans(self, n): self.jeu._deplacer_plan(self, n)
+    def reculer_plans(self, n): self.jeu._deplacer_plan(self, -n)
+
+    def _orientation(self):
+        """(direction dessinée, en miroir ?)"""
+        if self._style == "libre":
+            return self._direction, False
+        return 90, self._style == "gauche-droite" and self._direction < 0
+
+    def _allure(self):
+        """(taille, direction, miroir, effets) à dessiner."""
+        effets = ()
+        if any(self._effets.values()):
+            effets = tuple(round(self._effets.get(n, 0)) for n in EFFETS)
+            effets = (effets[0] % 200,) + effets[1:]
+        return (self._taille,) + self._orientation() + (effets if any(effets) else (),)
 
     def _pret(self):
-        return self.costumes[self._costume].pret(self._taille, self._direction)
+        if self._image is None:
+            self._image = self.costumes[self._costume].pret(*self._allure())
+        return self._image
 
-    def _rect(self, x=None, y=None):
+    def _couleurs(self):
+        """(image, x, y) des couleurs que les autres touchent, y vers le bas."""
+        image, x, y = self.costumes[self._costume].couleurs(*self._allure())
+        return image, arrondir(self._x) + x, y - arrondir(self._y)
+
+    def _rect(self):
         image, cx, cy, _ = self._pret()
-        x = self._x if x is None else x
-        y = self._y if y is None else y
         return image.get_rect(topleft=(
-            math.floor(self.jeu.largeur / 2 + arrondir(x) - cx + 0.5),
-            math.floor(self.jeu.hauteur / 2 - arrondir(y) - cy + 0.5)))
+            math.ceil(self.jeu.largeur / 2 + arrondir(self._x) - cx - 0.5),
+            math.floor(self.jeu.hauteur / 2 - arrondir(self._y) - cy + 0.5)))
 
     def _zone(self):
         """(forme, x, y) pour les collisions, y vers le bas."""
         masque, x0, y0 = self._pret()[3]
         return masque, arrondir(self._x) + x0, y0 - arrondir(self._y)
 
+    # --- bulles
+    def dire(self, message, pensee=False):
+        """Une bulle au-dessus du sprite. Un texte vide l'enlève."""
+        if isinstance(message, float) and abs(message) >= 0.01 and message % 1:
+            message = "%.2f" % message
+        message = texte(message)[:330]
+        self._bulle = _Bulle(message, pensee) if message else None
+        self.jeu.a_redessiner = True
+
+    def penser(self, message): self.dire(message, pensee=True)
+
+    def dire_pendant(self, message, secondes, pensee=False):
+        """À appeler avec `yield from`."""
+        self.dire(message, pensee)
+        bulle = self._bulle
+        yield attendre(secondes)
+        if self._bulle is bulle:
+            self.dire("")
+
+    def penser_pendant(self, message, secondes):
+        return self.dire_pendant(message, secondes, pensee=True)
+
+    def demander(self, question):
+        """Pose une question et attend la réponse, qui arrive dans jeu.reponse.
+        À appeler avec `yield from`."""
+        q = _Question(self, texte(question))
+        self.jeu._questions.append(q)
+        while q in self.jeu._questions:
+            yield _Patienter()
+
     # --- capteurs
-    def touche(self, nom):
-        """Est-ce que je touche ce sprite ? Rectangles d'abord, pixels ensuite."""
+    def touche(self, but):
+        """Est-ce que je touche ce sprite, SOURIS ou BORD ?"""
+        if but == BORD:
+            g, d, b, h = self._limites(serrees=True)
+            large, haut = self.jeu.largeur / 2, self.jeu.hauteur / 2
+            return g < -large or d > large or h > haut or b < -haut
+        if but == SOURIS:
+            return self._touche_point(self.jeu.souris_x, self.jeu.souris_y)
         if not self._visible:
             return False
+        # Rectangles d'abord, pixels ensuite.
         masque, x, y = self._zone()
         large, haut = masque.get_size()
-        for autre in self.jeu.sprites:
-            if autre is self or autre.nom != nom or not autre._visible:
+        for autre in self.jeu._par_nom.get(but, ()):
+            if autre is self or not autre._visible:
                 continue
             m, ax, ay = autre._zone()
             dx, dy = ax - x, ay - y
@@ -313,15 +930,314 @@ class Sprite:
                 return True
         return False
 
+    def _touche_point(self, px, py):
+        masque, x, y = self._zone()
+        p = px - x, -py - y
+        return 0 <= p[0] < masque.get_size()[0] and 0 <= p[1] < masque.get_size()[1] and bool(masque.get_at(p))
+
+    def touche_couleur(self, couleur, la_mienne=None):
+        """Est-ce que je touche cette couleur, peu importe le sprite ? Avec
+        `la_mienne`, seule cette couleur-là du sprite compte."""
+        masque, x, y = self._zone()
+        ici = pygame.Rect((x, y), masque.get_size())
+        zone = ici.clip((-(self.jeu.largeur // 2), -(self.jeu.hauteur // 2), self.jeu.largeur + 1, self.jeu.hauteur + 1))
+        if not zone.w or not zone.h:
+            return False
+        if la_mienne is not None:
+            image, mx, my = self._couleurs()
+            masque = pygame.mask.Mask(ici.size)
+            masque.draw(_masque_couleur(image, la_mienne, 4, 4), (mx - x, my - y))
+        dessous = _masque_couleur(self.jeu._peindre(zone, sauf=self), couleur)
+        return bool(masque.overlap(dessous, (zone.x - x, zone.y - y)))
+
+    def distance(self, but):
+        p = self.jeu._ou(but)
+        return math.hypot(self._x - p[0], self._y - p[1]) if p else 10000
+
+    # --- clones et scripts
+    def creer_clone(self):
+        """Une copie de ce sprite, juste derrière lui."""
+        jeu = self.jeu
+        if jeu._clones >= jeu.clones_max:
+            return
+        clone = type(self).__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        for nom, v in vars(self).items():
+            if isinstance(v, (Liste, dict)):
+                setattr(clone, nom, type(v)(v))
+        clone.est_clone, clone._stylo = True, self._stylo.copier()
+        clone._canaux, clone._bulle = {}, None
+        jeu._clones += 1
+        jeu.sprites.insert(jeu.sprites.index(self), clone)
+        jeu._par_nom[self.nom].append(clone)
+        clone._change()
+        jeu._demarrer("clone", None, clone)
+
+    def supprimer_ce_clone(self):
+        """Fait disparaître ce clone et termine ses scripts. Sans effet sur l'original."""
+        if self.est_clone:
+            self._disparaitre()
+            raise _ArretScript
+
+    def _disparaitre(self):
+        jeu = self.jeu
+        jeu._clones -= 1
+        jeu.sprites.remove(self)
+        jeu._par_nom[self.nom].remove(self)
+        jeu._questions = [q for q in jeu._questions if q.sprite is not self]
+        self._arreter_scripts()
+        self._change()
+
+    def _arreter_scripts(self, sauf=None):
+        for fil in self.jeu._fils:
+            if fil.sprite is self and fil is not sauf:
+                fil.fini = True
+
+    def arreter_autres_scripts(self):
+        self._arreter_scripts(sauf=self.jeu._fil_actif)
+
     # --- sons
-    def jouer_son(self, nom):
-        son = self.jeu.sons.get((self.nom, nom))
-        if son:
-            son.play()
+    def jouer_son(self, son):
+        """Un son du sprite, par son nom ou sa position (1 = premier)."""
+        noms = list(self.sons)
+        if son not in self.sons:
+            n = _lire(son)
+            if n is None or not noms:
+                return None
+            son = noms[(plancher(n) - 1) % len(noms)]
+        s = self.jeu._son(self, son)
+        if s is None:
+            return None
+        ancien = self._canaux.get(son)
+        if ancien and ancien.get_busy() and ancien.get_sound() is s:
+            ancien.stop()  # le même son recommence, il ne se superpose pas
+        canal = s.play()
+        if canal:
+            self._canaux[son] = canal
+            canal.set_volume(*self._gauche_droite())
+            return canal, s
+        return None
+
+    def jouer_son_et_attendre(self, son):
+        """À appeler avec `yield from`."""
+        joue = self.jouer_son(son)
+        while joue and joue[0].get_busy() and joue[0].get_sound() is joue[1]:
+            yield _Patienter()
+
+    def _gauche_droite(self):
+        p = (self._effets_son["gauche-droite"] + 100) / 400 * math.pi
+        v = self._volume / 100 * math.sqrt(2)
+        return min(1, v * math.cos(p)), min(1, v * math.sin(p))
+
+    @property
+    def volume(self): return self._volume
+
+    @volume.setter
+    def volume(self, v):
+        self._volume = min(max(v, 0), 100)
+        self._regler_canaux()
+
+    def _regler_canaux(self):
+        for canal in self._canaux.values():
+            if canal.get_busy():
+                canal.set_volume(*self._gauche_droite())
+
+    def mettre_effet_son(self, nom, v):
+        """« hauteur » (10 par demi-ton, pour les prochains sons) ou « gauche-droite »."""
+        borne = 100 if nom == "gauche-droite" else 360 if self.jeu.limites else 1200
+        self._effets_son[nom] = min(max(v, -borne), borne)
+        self._regler_canaux()
+
+    def changer_effet_son(self, nom, v): self.mettre_effet_son(nom, self._effets_son[nom] + v)
+
+    def annuler_effets_son(self):
+        self._effets_son = {"hauteur": 0, "gauche-droite": 0}
+        self._regler_canaux()
+
+    # --- stylo
+    def stylo_bas(self):
+        self._stylo.baisse = True
+        self.jeu._tracer((self._x, self._y), (self._x, self._y), self._stylo)
+
+    def stylo_haut(self): self._stylo.baisse = False
+
+    def tamponner(self):
+        """Imprime le costume sur le fond."""
+        self.jeu._sur_le_fond(lambda s: s.blit(self._pret()[0], self._rect()))
+
+    @property
+    def taille_stylo(self): return self._stylo.taille
+
+    @taille_stylo.setter
+    def taille_stylo(self, v): self._stylo.taille = min(max(v, 1), 1200) if self.jeu.limites else max(v, 0)
+
+    def couleur_stylo(self, couleur):
+        t, s, l = colorsys.rgb_to_hsv(*[c / 255 for c in _couleur(couleur)])
+        self._stylo.reglages = {"teinte": t * 100, "saturation": s * 100, "luminosité": l * 100, "transparence": 0}
+
+    def regler_stylo(self, quoi, v):
+        """teinte, saturation, luminosité ou transparence, de 0 à 100."""
+        self._stylo.reglages[quoi] = v - math.floor(v / 101) * 101 if quoi == "teinte" else min(max(v, 0), 100)
+
+    def changer_stylo(self, quoi, v): self.regler_stylo(quoi, self._stylo.reglages[quoi] + v)
+
+
+def _masque_couleur(image, couleur, pas=8, pas_bleu=16):
+    """Les pixels à peu près de cette couleur. Scratch ignore les 3 derniers
+    bits du rouge et du vert et les 4 derniers du bleu."""
+    pas = (pas, pas, pas_bleu)
+    bas = [c - c % n for c, n in zip(_couleur(couleur), pas)]
+    seuils = tuple(n // 2 + 1 for n in pas) + (255,)
+    # pygame mesure une distance : deux distances qui se croisent font un intervalle.
+    a, b = (pygame.mask.from_threshold(image, tuple(min(255, c + n // 2 - d) for c, n in zip(bas, pas)) + (255,), seuils)
+            for d in (1, 0))
+    return a.overlap_mask(b, (0, 0))
 
 
 class Scene(Sprite):
     """L'arrière-plan. Ses costumes sont les fonds."""
+
+    def aller_a(self, x, y): pass
+
+
+# ------------------------------------------------------- bulles, questions, afficheurs
+_polices = {}
+
+
+def _police(taille):
+    if taille not in _polices:
+        _polices[taille] = pygame.font.Font(None, taille)
+    return _polices[taille]
+
+
+def _boite(taille, fond=(255, 255, 255), bord=(170, 170, 170), rayon=6):
+    s = pygame.Surface(taille, pygame.SRCALPHA)
+    pygame.draw.rect(s, bord, s.get_rect(), border_radius=rayon)
+    pygame.draw.rect(s, fond, s.get_rect().inflate(-2, -2), border_radius=rayon - 1)
+    return s
+
+
+class _Bulle:
+    LARGEUR = 170
+
+    def __init__(self, message, pensee=False):
+        self.a_droite = True
+        police, lignes = _police(20), []
+        for paragraphe in message.split("\n"):
+            ligne = ""
+            for mot in paragraphe.split(" "):
+                essai = ligne + " " + mot if ligne else mot
+                if ligne and police.size(essai)[0] > self.LARGEUR:
+                    lignes.append(ligne)
+                    essai = mot
+                while police.size(essai)[0] > self.LARGEUR and len(essai) > 1:
+                    n = next(n for n in range(len(essai) - 1, 0, -1)
+                             if n == 1 or police.size(essai[:n])[0] <= self.LARGEUR)
+                    lignes.append(essai[:n])
+                    essai = essai[n:]
+                ligne = essai
+            lignes.append(ligne)
+        rendues = [police.render(l, True, (87, 94, 117)) for l in lignes]
+        l = max(50, max(r.get_width() for r in rendues)) + 24
+        h = 16 * len(rendues) + 24
+        self._vide = self._fond(l, h, pensee)
+        self.image, self._gauche = self._vide.copy(), None
+        self._textes = [(r, (12, 14 + 16 * i)) for i, r in enumerate(rendues)]
+        for r, place in self._textes:
+            self.image.blit(r, place)
+
+    @staticmethod
+    def _fond(l, h, pensee):
+        """La bulle vide, dessinée trois fois trop grande puis réduite : bords doux."""
+        grande = pygame.Surface((l * 3, (h + 10) * 3), pygame.SRCALPHA)
+        for marge, couleur in ((0, (0, 0, 0, 38)), (2, (255, 255, 255, 255))):
+            m = marge * 3
+            pygame.draw.rect(grande, couleur, (m, m, l * 3 - 2 * m, h * 3 - 2 * m), border_radius=54 - m)
+            if pensee:
+                pygame.draw.ellipse(grande, couleur, (84 + m, h * 3 - 18 + m, 36 - 2 * m, 30 - 2 * m))
+                pygame.draw.circle(grande, couleur, (81, h * 3 + 18), 12 - m)
+            else:
+                pygame.draw.polygon(grande, couleur, [(54 + m, h * 3 - 6), (36 + m, h * 3 + 28 - m), (45, h * 3 + 28 - m),
+                                                      (75 - m, h * 3 + 18 - m), (102 - m, h * 3 - 6)])
+        return pygame.transform.smoothscale(grande, (l, h + 10))
+
+    def dessiner(self, jeu, sprite):
+        g, d, b = sprite._haut_du_corps()
+        l, haut = self.image.get_size()
+        large = jeu.largeur / 2
+        if self.a_droite and d + l > large and g - l > -large:
+            self.a_droite = False
+        elif not self.a_droite and g - l < -large and d + l < large:
+            self.a_droite = True
+        x = min(d, large - l) if self.a_droite else max(g - l, -large)
+        image = self.image
+        if not self.a_droite:
+            if not self._gauche:  # la pointe change de côté, pas le texte
+                self._gauche = pygame.transform.flip(self._vide, True, False)
+                for r, place in self._textes:
+                    self._gauche.blit(r, place)
+            image = self._gauche
+        jeu.ecran.blit(image, (large + max(x, -large), max(0, jeu.hauteur / 2 - b - haut)))
+
+
+class _Question:
+    def __init__(self, sprite, question):
+        self.sprite, self.question, self.reponse = sprite, question, ""
+        self.bulle = _Bulle(question) if question and sprite._visible and not isinstance(sprite, Scene) else None
+
+    def dessiner(self, jeu):
+        if self.bulle:
+            self.bulle.dessiner(jeu, self.sprite)
+        else:
+            t = _police(20).render(self.question, True, (87, 94, 117), (255, 255, 255))
+            jeu.ecran.blit(t, (8, jeu.hauteur - 48))
+        boite = _boite((jeu.largeur - 12, 26), bord=(76, 151, 255))
+        t = _police(22).render(self.reponse + "|", True, (87, 94, 117))
+        boite.blit(t, (min(8, boite.get_width() - 8 - t.get_width()), 5))
+        jeu.ecran.blit(boite, (6, jeu.hauteur - 32))
+
+
+class Afficheur:
+    """Une variable ou une liste montrée à l'écran. `lire` donne sa valeur."""
+
+    def __init__(self, nom, lire, x=5, y=5, grand=False, visible=True, taille=(100, 120)):
+        self.nom, self.lire, self.x, self.y = nom, lire, x, y
+        self.grand, self.visible, self.taille = grand, visible, taille
+        self._valeur = self._image = None
+
+    def dessiner(self, ecran):
+        v = self.lire()
+        v = tuple(v) if isinstance(v, list) else v
+        if self._image is None or v != self._valeur:
+            self._valeur, self._image = v, self._liste(v) if isinstance(v, tuple) else self._variable(v)
+        ecran.blit(self._image, (self.x, self.y))
+
+    def _variable(self, v):
+        v = texte(round(v, 6) if isinstance(v, float) and math.isfinite(v) else v)
+        valeur = _police(24 if self.grand else 18).render(v, True, (255, 255, 255))
+        l, h = max(valeur.get_width() + 12, 30), valeur.get_height() + 2
+        case = _boite((l, h), (255, 140, 26), (255, 140, 26), 4)
+        case.blit(valeur, ((l - valeur.get_width()) // 2, 2))
+        if self.grand:
+            return case
+        nom = _police(18).render(self.nom.replace("☁", "").strip(), True, (87, 94, 117))
+        s = _boite((nom.get_width() + l + 18, h + 4), (230, 240, 255))
+        s.blit(nom, (7, 4))
+        s.blit(case, (nom.get_width() + 12, 2))
+        return s
+
+    def _liste(self, v):
+        l, h = int(self.taille[0]), int(self.taille[1])
+        s, p, gris = _boite((l, h), (230, 240, 255)), _police(18), (87, 94, 117)
+        s.blit(p.render(self.nom, True, gris), (6, 5))
+        for i, x in enumerate(v[:max(0, (h - 38) // 18)]):
+            y = 21 + 18 * i
+            s.blit(p.render(str(i + 1), True, gris), (5, y + 2))
+            pygame.draw.rect(s, (252, 102, 44), (24, y, l - 30, 16), border_radius=3)
+            s.blit(p.render(texte(x), True, (255, 255, 255)), (28, y + 2), (0, 0, l - 38, 16))
+        pied = p.render("longueur %d" % len(v), True, gris)
+        s.blit(pied, ((l - pied.get_width()) // 2, h - 16))
+        return s
 
 
 # ---------------------------------------------------------------------- manettes
@@ -376,66 +1292,309 @@ def _boutons_quitter(appareil):
 class Jeu:
     """Le jeu : ses variables globales, ses sprites et sa boucle."""
 
-    def __init__(self, titre="Jeu", largeur=480, hauteur=360, images_par_seconde=30, cloture=True):
+    def __init__(self, titre="Jeu", largeur=480, hauteur=360, images_par_seconde=30, cloture=True,
+                 limites=True, clones_max=300, souris=False):
         self.titre, self.largeur, self.hauteur = titre, largeur, hauteur
-        self.images_par_seconde, self.cloture = images_par_seconde, cloture
+        self.images_par_seconde, self.cloture, self.limites = images_par_seconde, cloture, limites
+        self.clones_max, self.souris = clones_max, souris
         self.horloge = time.perf_counter
         self.a_redessiner = True
-        self.sprites, self.sons, self._fils = [], {}, []
-        self._appareils = []
+        self.sprites, self.sons, self.afficheurs, self.reponse = [], {}, [], ""
+        self._fils, self._fil_actif, self._debut_fil = [], None, 0
+        self._par_nom, self._clones, self._questions = {}, 0, []
+        self._appareils, self._quitter, self._touches = [], [], ()
+        self._souris, self._clic, self._glisse = (0, 0), False, None
+        self._debut_chrono = self._maintenant = 0
+        self._depasses, self._arrete = set(), False
+        self._encre = self._decor = None
+        self._conservees, self._sauve, self._fichier_sauve = [], None, None
 
     # --- ce que les scripts utilisent
     def envoyer(self, message):
-        self._demarrer("message", message.lower())
+        return self._demarrer("message", message.lower())
+
+    def envoyer_et_attendre(self, message):
+        """À appeler avec `yield from`."""
+        yield from self._attendre_fils(self.envoyer(message))
+
+    def _attendre_fils(self, fils):
+        while any(f in self._fils for f in fils):
+            yield
 
     def clavier(self, touche):
-        code = TOUCHES.get(touche)
-        if touche == "toutes":
+        if touche in ("toutes", "any"):
             return any(self._touches)
-        if code is None:
-            code = pygame.key.key_code(touche)
-        return bool(self._touches[code])
+        code = _code_touche(touche)
+        return code is not None and bool(self._touches[code])
 
     def manette(self, numero):
         if numero == "toutes":
             return Manette(self._appareils)
         return Manette(self._appareils[numero - 1:numero])
 
+    @property
+    def souris_x(self): return self._souris[0]
+
+    @property
+    def souris_y(self): return self._souris[1]
+
+    @property
+    def souris_enfoncee(self): return self._clic
+
+    @property
+    def chrono(self): return max(0, self._maintenant - self._debut_chrono)
+
+    def remettre_chrono(self):
+        self._debut_chrono = self._maintenant
+        self._depasses.clear()
+
+    def sprite(self, nom):
+        """L'original de ce sprite, ou None."""
+        return next((s for s in self._par_nom.get(nom, ()) if not s.est_clone), None)
+
+    def creer_clone(self, nom):
+        s = self.sprite(nom)
+        if s and not isinstance(s, Scene):
+            s.creer_clone()
+
+    @property
+    def fond(self): return self.sprites[0].costume
+
+    @fond.setter
+    def fond(self, v): self._changer_fond(v)
+
+    @property
+    def nom_fond(self): return self.sprites[0].nom_costume
+
+    def changer_fond_et_attendre(self, v):
+        """À appeler avec `yield from`."""
+        yield from self._attendre_fils(self._changer_fond(v))
+
+    def _changer_fond(self, v):
+        scene = self.sprites[0]
+        if v == "random backdrop":
+            n = len(scene.costumes)
+            v = (scene.costume + math.floor(random.random() * (n - 1))) % n + 1 if n > 1 else 1
+        scene.costume = v
+        self._decor = None
+        return self._demarrer("fond", scene.nom_costume.lower())
+
+    def conserver(self, *noms):
+        """Ces variables du jeu gardent leur valeur d'une partie à l'autre."""
+        self._conservees += noms
+
+    def _charger_sauvegarde(self, dossier):
+        self._fichier_sauve = os.path.join(dossier, "sauvegarde.json")
+        try:
+            with open(self._fichier_sauve, encoding="utf-8") as f:
+                for nom, v in json.load(f).items():
+                    if nom in self._conservees:
+                        setattr(self, nom, v)
+        except (OSError, ValueError):
+            pass  # première partie, ou fichier abîmé : on garde les valeurs du jeu
+        self._sauve = {n: getattr(self, n) for n in self._conservees}
+
+    def _sauvegarder(self):
+        valeurs = {n: getattr(self, n) for n in self._conservees}
+        if self._fichier_sauve and valeurs != self._sauve:
+            self._sauve = valeurs
+            try:
+                with open(self._fichier_sauve, "w", encoding="utf-8") as f:
+                    json.dump(valeurs, f, ensure_ascii=False)
+            except OSError:
+                pass
+
+    def montrer_variable(self, nom, visible=True):
+        for a in self.afficheurs:
+            if a.nom == nom:
+                a.visible = visible
+
+    def cacher_variable(self, nom): self.montrer_variable(nom, False)
+
+    def arreter_sons(self):
+        if pygame.mixer.get_init():
+            pygame.mixer.stop()
+
+    def trop_long(self):
+        """Dans un bloc « sans rafraîchir l'écran » : vrai après une demi-seconde,
+        pour laisser le jeu respirer si la boucle ne finit pas."""
+        return self.horloge() - self._debut_fil > 0.5
+
+    def drapeau(self):
+        """Recommence, comme le drapeau vert : les variables gardent leur valeur."""
+        self._tout_arreter()
+        self._arrete = False
+        self.remettre_chrono()
+        self._demarrer("drapeau", None)
+
     def tout_arreter(self):
-        for fil in self._fils:
-            fil.fini = True
+        self._tout_arreter()
+        raise _ArretScript
+
+    def _tout_arreter(self):
+        self._arrete = True
+        for s in [s for s in self.sprites if s.est_clone]:
+            s._disparaitre()
+        for s in self.sprites:
+            s.annuler_effets()
+            s._bulle = None
+        self._questions = []
+        self.arreter_sons()
+        # Comme Scratch : les scripts qui restaient à avancer dans cette image
+        # font encore un tour, le temps par exemple d'afficher « perdu ».
+        if self._fil_actif:
+            self._fil_actif.fini = True
+        self._fils = []
+
+    def _ou(self, but):
+        """Position d'un sprite, de la souris ou d'un point au hasard."""
+        if but == SOURIS:
+            return self._souris
+        if but == AU_HASARD:
+            return (arrondir(self.largeur * (random.random() - 0.5)),
+                    arrondir(self.hauteur * (random.random() - 0.5)))
+        s = self.sprite(texte(but))
+        return (s._x, s._y) if s else None
+
+    def _deplacer_plan(self, sprite, n):
+        if isinstance(sprite, Scene):
+            return
+        i = self.sprites.index(sprite)
+        del self.sprites[i]
+        self.sprites.insert(int(min(max(i + n, 1), len(self.sprites))), sprite)
+        sprite._change()
+
+    # --- stylo et couleurs
+    def effacer_tout(self):
+        """Efface les traits de stylo et les tampons."""
+        self._encre = self._decor = None
+        self.a_redessiner = True
+
+    def _fond_complet(self):
+        """Fond et stylo fusionnés en une image opaque : beaucoup moins
+        d'ouvrage pour le Pi que deux images plein écran."""
+        if self._decor is None:
+            self._decor = pygame.Surface((self.largeur, self.hauteur)).convert()
+            self._decor.fill((255, 255, 255))
+            scene = self.sprites[0]
+            self._decor.blit(scene._pret()[0], scene._rect())
+            if self._encre:
+                self._decor.blit(self._encre, (0, 0))
+        return self._decor
+
+    def _sur_le_fond(self, dessiner):
+        decor = self._fond_complet()
+        if self._encre is None:
+            self._encre = pygame.Surface((self.largeur, self.hauteur), pygame.SRCALPHA)
+        dessiner(self._encre)
+        dessiner(decor)
+        self.a_redessiner = True
+
+    def _tracer(self, a, b, stylo):
+        c, d = stylo.couleur(), stylo.taille
+        if not c[3]:
+            return
+        # Un trait de 1 ou 3 pixels tombe pile sur les pixels.
+        o = 0.5 if d in (1, 3) else 0
+        (x1, y1), (x2, y2) = [(self.largeur / 2 + x + o, self.hauteur / 2 - y - o) for x, y in (a, b)]
+        r = d / 2
+        g, h = math.floor(min(x1, x2) - r) - 1, math.floor(min(y1, y2) - r) - 1
+        boite = pygame.Rect(g, h, math.ceil(max(x1, x2) + r) + 2 - g, math.ceil(max(y1, y2) + r) + 2 - h)
+        vue = boite.clip((0, 0, self.largeur, self.hauteur))
+        if not vue.w or not vue.h:
+            return
+        trait = pygame.Surface(vue.size, pygame.SRCALPHA)
+        x1, y1, x2, y2 = x1 - vue.x, y1 - vue.y, x2 - vue.x, y2 - vue.y
+        if d < 2:
+            pygame.draw.line(trait, c, (math.floor(x1), math.floor(y1)), (math.floor(x2), math.floor(y2)))
+        else:
+            for x, y in ((x1, y1), (x2, y2)):
+                pygame.draw.circle(trait, c, (round(x), round(y)), max(1, round(r)))
+            n = math.hypot(x2 - x1, y2 - y1)
+            if n:
+                u, v = (y1 - y2) / n * r, (x2 - x1) / n * r
+                pygame.draw.polygon(trait, c, [(x1 + u, y1 + v), (x2 + u, y2 + v), (x2 - u, y2 - v), (x1 - u, y1 - v)])
+        self._sur_le_fond(lambda s: s.blit(trait, vue))
+
+    def _peindre(self, zone, sauf):
+        """Les couleurs de cette zone, sans le sprite `sauf`. (0, 0) est le
+        centre de la scène."""
+        s = pygame.Surface(zone.size).convert()
+        s.fill((255, 255, 255))
+        for sprite in self.sprites:
+            if sprite is not sauf and sprite._visible:
+                image, x, y = sprite._couleurs()
+                if zone.colliderect((x, y), image.get_size()):
+                    s.blit(image, (x - zone.x, y - zone.y))
+            if sprite is self.sprites[0] and self._encre:
+                s.blit(self._encre, (-(self.largeur // 2) - zone.x, -(self.hauteur // 2) - zone.y))
+        return s
+
+    # --- sons
+    def _son(self, sprite, nom):
+        """Le son demandé, à la hauteur demandée."""
+        son = self.sons.get((sprite.nom, nom))
+        hauteur = round(sprite._effets_son["hauteur"])
+        if son is None or not hauteur:
+            return son
+        cle = (sprite.nom, nom, hauteur)
+        if cle not in self.sons:
+            octets = pygame.mixer.get_init()[2] * 2
+            source = memoryview(son.get_raw()).cast("I" if octets == 4 else "H")
+            vitesse = 2 ** (hauteur / 120)
+            morceau = array.array(source.format, [source[int(i * vitesse)] for i in range(int(len(source) / vitesse))])
+            self.sons[cle] = pygame.mixer.Sound(buffer=morceau.tobytes())
+        return self.sons[cle]
 
     # --- scripts
-    def _demarrer(self, genre, valeur):
+    def _demarrer(self, genre, valeur, seulement=None, relancer=True):
+        """Démarre les scripts de ce déclencheur et renvoie leurs fils."""
+        fils = []
         # Scratch part du sprite de devant vers la scène.
-        for sprite in reversed(self.sprites):
+        for sprite in [seulement] if seulement else self.sprites[::-1]:
             for methode in sprite._scripts:
                 if methode.declencheur != (genre, valeur):
                     continue
                 nouveau = _Fil(sprite, methode)
                 for i, fil in enumerate(self._fils):
                     if fil.sprite is sprite and fil.methode is methode and not fil.fini:
+                        if not relancer:
+                            break
                         if fil.etapes is not None and not fil.etapes.gi_running:
                             fil.etapes.close()
                         fil.fini = True
                         self._fils[i] = nouveau  # le script recommence à sa place
+                        fils.append(nouveau)
                         break
                 else:
                     self._fils.append(nouveau)
+                    fils.append(nouveau)
+        return fils
+
+    def _verifier_chrono(self):
+        for seuil in self._seuils:
+            if self.chrono <= seuil:
+                self._depasses.discard(seuil)
+            elif seuil not in self._depasses:
+                self._depasses.add(seuil)
+                self._demarrer("chrono", seuil, relancer=False)
 
     def _avancer_scripts(self):
         """Une image de jeu, avec la même règle que Scratch : les scripts
         tournent en boucle jusqu'à ce que quelque chose change à l'écran, ou
         jusqu'à 75 % du temps de l'image."""
-        limite = self.horloge() + 0.75 / self.images_par_seconde
+        if self._seuils:
+            self._verifier_chrono()  # Scratch le fait avant de lire l'heure
+        self._maintenant = self.horloge()
+        limite = self._maintenant + 0.75 / self.images_par_seconde
         self.a_redessiner = False
         actifs = True
         while actifs and not self.a_redessiner and self.horloge() < limite:
             actifs = False
-            i = 0
-            while i < len(self._fils):
-                fil = self._fils[i]
-                if not fil.fini and fil.avancer(self.horloge()):
+            i, fils = 0, self._fils
+            while i < len(fils):
+                fil = fils[i]
+                if not fil.fini and fil.avancer(self):
                     actifs = True
                 i += 1
             self._fils = [f for f in self._fils if not f.fini]
@@ -447,18 +1606,24 @@ class Jeu:
         self.ecran = pygame.display.set_mode(
             (self.largeur, self.hauteur), pygame.SCALED | pygame.RESIZABLE)
         pygame.display.set_caption(self.titre)
-        pygame.mouse.set_visible(False)
+        pygame.mouse.set_visible(self.souris)
+        pygame.key.set_repeat(500, 33)
+        if pygame.mixer.get_init():
+            pygame.mixer.set_num_channels(32)
         for classe in classes:
             for costume in classe.costumes:
-                costume.charger(dossier, opaque=issubclass(classe, Scene))
+                costume.charger(dossier)
             if pygame.mixer.get_init():
                 for nom, fichier in classe.sons.items():
                     self.sons[classe.nom, nom] = pygame.mixer.Sound(os.path.join(dossier, fichier))
+            classe._scripts = [m for m in vars(classe).values() if hasattr(m, "declencheur")]
             sprite = classe(self)
-            sprite._scripts = [m for m in vars(classe).values() if hasattr(m, "declencheur")]
             self.sprites.append(sprite)
+            self._par_nom[classe.nom] = [sprite]
+        self._seuils = {m.declencheur[1] for c in classes for m in c._scripts if m.declencheur[0] == "chrono"}
         self._touches = pygame.key.get_pressed()
         self._trouver_manettes()
+        self._debut_chrono = self._maintenant = self.horloge()
         self._demarrer("drapeau", None)
 
     def _trouver_manettes(self):
@@ -472,26 +1637,95 @@ class Jeu:
         for e in pygame.event.get():
             if e.type == pygame.QUIT or e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
                 return False
-            if e.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+            if e.type == pygame.KEYDOWN and e.key == pygame.K_F5 or self._arrete and (
+                    e.type == pygame.KEYDOWN and e.key == pygame.K_RETURN or
+                    e.type == pygame.JOYBUTTONDOWN and self._est_start(e)):
+                self.drapeau()
+            elif e.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
                 self._trouver_manettes()
+            elif self._questions and e.type in (pygame.KEYDOWN, pygame.TEXTINPUT, pygame.JOYBUTTONDOWN):
+                self._repondre(e)
+            elif e.type == pygame.KEYDOWN:
+                self._appuyer(e.key)
+            elif e.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                self._bouger_souris(e)
         self._touches = pygame.key.get_pressed()
         for a, select, start in self._quitter:
             if max(select, start) < a.get_numbuttons() and a.get_button(select) and a.get_button(start):
                 return False
         return True
 
+    def _est_start(self, e):
+        return any(e.button == start and e.instance_id == a.get_instance_id() for a, _, start in self._quitter)
+
+    def _appuyer(self, code):
+        for touche in sorted({m.declencheur[1] for s in self.sprites for m in s._scripts
+                              if m.declencheur[0] == "touche" and m.declencheur[1] != "toutes"}):
+            if _code_touche(touche) == code:
+                self._demarrer("touche", touche, relancer=False)
+        self._demarrer("touche", "toutes", relancer=False)
+
+    def _repondre(self, e):
+        """Le clavier, ou un bouton de manette pour accepter la réponse."""
+        q = self._questions[0]
+        self.a_redessiner = True
+        if e.type == pygame.TEXTINPUT:
+            q.reponse += e.text
+        elif e.type == pygame.JOYBUTTONDOWN or e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.reponse = q.reponse
+            del self._questions[0]
+        elif e.key == pygame.K_BACKSPACE:
+            q.reponse = q.reponse[:-1]
+
+    def _bouger_souris(self, e):
+        self._souris = (arrondir(min(max(e.pos[0], 0), self.largeur) - self.largeur / 2),
+                        arrondir(self.hauteur / 2 - min(max(e.pos[1], 0), self.hauteur)))
+        if self._glisse:
+            sprite, dx, dy, _ = self._glisse
+            sprite._x, sprite._y = self._souris[0] + dx, self._souris[1] + dy
+            self._glisse[3] = self._glisse[3] or e.type == pygame.MOUSEMOTION
+            sprite._change()
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            self._clic = True
+            cible = next((s for s in self.sprites[:0:-1] if s._visible and s._effets.get("fantôme", 0) < 100
+                          and s._touche_point(*self._souris)), self.sprites[0])
+            if cible.glissable:
+                self._glisse = [cible, cible._x - self._souris[0], cible._y - self._souris[1], False]
+            else:
+                self._demarrer("clic", None, cible)
+        elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
+            self._clic = False
+            glisse, self._glisse = self._glisse, None
+            if glisse and not glisse[3]:
+                self._demarrer("clic", None, glisse[0])
+
     def dessiner(self):
-        for sprite in self.sprites:
-            if sprite._visible:
-                self.ecran.blit(sprite._pret()[0], sprite._rect())
+        scene = self.sprites[0]
+        if scene._image is None:
+            self._decor = None  # l'arrière-plan vient de changer
+        self.ecran.blit(self._fond_complet(), (0, 0))
+        visibles = [s for s in self.sprites[1:] if s._visible]
+        for sprite in visibles:
+            self.ecran.blit(sprite._pret()[0], sprite._rect())
+        for sprite in visibles:
+            if sprite._bulle:
+                sprite._bulle.dessiner(self, sprite)
+        for a in self.afficheurs:
+            if a.visible:
+                a.dessiner(self.ecran)
+        if self._questions:
+            self._questions[0].dessiner(self)
 
     def lancer(self, classes, fichier):
-        """Joue jusqu'à Échap, ou Select + Start sur une manette."""
+        """Joue jusqu'à Échap, ou Select + Start sur une manette. F5 recommence;
+        après un « stop tout », Entrée ou Start aussi."""
         dossier = os.path.dirname(os.path.abspath(fichier))
         mesure = _Mesure(self) if "--mesure" in sys.argv else None
         try:
+            if self._conservees:
+                self._charger_sauvegarde(dossier)
             self.preparer(classes, dossier)
-            montre = pygame.time.Clock()
+            montre, images = pygame.time.Clock(), 0
             while self._evenements():
                 t0 = time.perf_counter()
                 self._avancer_scripts()
@@ -501,15 +1735,35 @@ class Jeu:
                 pygame.display.flip()
                 t3 = time.perf_counter()
                 montre.tick(self.images_par_seconde)
+                images += 1
+                if self._conservees and images % 100 == 0:
+                    self._sauvegarder()
                 if mesure:
                     mesure.noter(t1 - t0, t2 - t1, t3 - t2, time.perf_counter() - t0)
         except Exception:
             traceback.print_exc()
             sys.exit(1)
         finally:
+            self._sauvegarder()
             if mesure:
                 mesure.ecrire(os.path.join(dossier, "mesure.txt"))
-            pygame.quit()
+            fermer()
+
+
+def fermer():
+    _polices.clear()  # avant pygame.quit() : une police ne lui survit pas
+    pygame.quit()
+
+
+def _code_touche(nom):
+    nom = nom if isinstance(nom, str) else texte(nom)
+    code = TOUCHES.get(nom) or TOUCHES_ANGLAISES.get(nom)
+    if code is None:
+        try:
+            code = pygame.key.key_code(nom[:1].lower() or "?")
+        except ValueError:
+            return None
+    return code
 
 
 class _Mesure:

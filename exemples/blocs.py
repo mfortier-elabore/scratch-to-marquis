@@ -1,0 +1,261 @@
+"""De quoi écrire un projet Scratch en Python : images, sons et blocs.
+
+Sert seulement à fabriquer les exemples. Pour jouer ou modifier un exemple,
+ouvrir son .sb3 dans TurboWarp.
+"""
+
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import struct
+import wave
+import zipfile
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+import pygame
+
+SANS_LIMITES = {"maxClones": 1e9, "miscLimits": False, "fencing": False}
+MANETTE = "https://extensions.turbowarp.org/gamepad.js"
+
+
+# ---------------------------------------------------------------- images, sons
+def png(surface):
+    tampon = io.BytesIO()
+    pygame.image.save(surface, tampon, "x.png")
+    return tampon.getvalue()
+
+
+def rectangle(largeur, hauteur, couleur):
+    s = pygame.Surface((largeur, hauteur), pygame.SRCALPHA)
+    s.fill(couleur)
+    return png(s), largeur / 2, hauteur / 2
+
+
+def texte(lignes):
+    """lignes : liste de (texte, taille, couleur)."""
+    images = [
+        pygame.font.Font(None, taille).render(t, True, couleur)
+        for t, taille, couleur in lignes
+    ]
+    largeur = max(i.get_width() for i in images)
+    hauteur = sum(i.get_height() for i in images) + 8 * (len(images) - 1)
+    s = pygame.Surface((largeur, hauteur), pygame.SRCALPHA)
+    y = 0
+    for i in images:
+        s.blit(i, ((largeur - i.get_width()) // 2, y))
+        y += i.get_height() + 8
+    return png(s), largeur / 2, hauteur / 2
+
+
+def son(frequence, duree, taux=22050):
+    tampon = io.BytesIO()
+    with wave.open(tampon, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(taux)
+        f.writeframes(
+            b"".join(
+                struct.pack("<h", int(20000 * math.sin(2 * math.pi * frequence * i / taux)))
+                for i in range(int(taux * duree))
+            )
+        )
+    return tampon.getvalue(), taux
+
+
+# ------------------------------------------------------- petit langage de blocs
+class B:
+    """Un bloc. Les entrées sont des valeurs, d'autres blocs ou des listes de blocs."""
+
+    def __init__(self, opcode, champs=None, mutation=None, **entrees):
+        self.opcode, self.champs, self.mutation = opcode, champs or {}, mutation
+        self.entrees = entrees
+
+
+class Menu(B):
+    """Un menu déroulant posé dans un bloc."""
+
+
+BOOLEENS = {"operator_gt", "operator_lt", "operator_equals", "operator_and", "operator_or",
+            "operator_not", "sensing_touchingobject", "sensing_keypressed",
+            "Gamepad_buttonDown", "data_listcontainsitem", "sensing_touchingcolor",
+            "sensing_coloristouchingcolor", "sensing_mousedown", "operator_contains"}
+
+
+class Cible:
+    def __init__(self, projet):
+        self.projet, self.blocs, self.n = projet, {}, 0
+
+    def _id(self):
+        self.n += 1
+        return "b%d" % self.n
+
+    def script(self, x, y, *blocs):
+        premier = self._pile(blocs, None)
+        self.blocs[premier].update(topLevel=True, x=x, y=y)
+
+    def _pile(self, blocs, parent):
+        ids = []
+        for b in blocs:
+            i = self._bloc(b, ids[-1] if ids else parent)
+            if ids:
+                self.blocs[ids[-1]]["next"] = i
+            ids.append(i)
+        return ids[0]
+
+    def _bloc(self, b, parent):
+        i = self._id()
+        d = self.blocs[i] = {
+            "opcode": b.opcode, "next": None, "parent": parent, "inputs": {},
+            "fields": {k: self._champ(k, v) for k, v in b.champs.items()},
+            "shadow": isinstance(b, Menu) or b.opcode in (
+                "procedures_prototype", "argument_reporter_string_number") and b.mutation is not None,
+            "topLevel": False,
+        }
+        if b.mutation:
+            d["mutation"] = b.mutation
+        for nom, v in b.entrees.items():
+            d["inputs"][nom] = self._entree(nom, v, i)
+        return i
+
+    def _champ(self, nom, v):
+        if nom == "VARIABLE":
+            return [v, self.projet.variables[v]]
+        if nom == "LIST":
+            return [v, "liste-" + v]
+        if nom == "BROADCAST_OPTION":
+            return [v, self.projet.message(v)]
+        return [v, None]
+
+    def _entree(self, nom, v, i):
+        if isinstance(v, (list, tuple)):
+            return [2, self._pile(v, i)] if v else [1, None]
+        if isinstance(v, Menu) or isinstance(v, B) and v.opcode == "procedures_prototype":
+            return [1, self._bloc(v, i)]
+        if isinstance(v, B):
+            if v.opcode == "variable":
+                return [3, [12, v.champs["nom"], self.projet.variables[v.champs["nom"]]], [10, ""]]
+            if v.opcode == "liste":
+                return [3, [13, v.champs["nom"], "liste-" + v.champs["nom"]], [10, ""]]
+            if v.opcode in BOOLEENS:
+                return [2, self._bloc(v, i)]
+            return [3, self._bloc(v, i), [10, ""]]
+        if isinstance(v, str) and re.fullmatch("#[0-9a-f]{6}", v):
+            return [1, [9, v]]
+        if nom == "BROADCAST_INPUT":
+            return [1, [11, v, self.projet.message(v)]]
+        return [1, [10 if isinstance(v, str) else 4, str(v)]]
+
+
+class Projet:
+    def __init__(self):
+        self.fichiers, self.cibles = {}, []
+        self.variables, self.messages = {}, {}
+
+    def cible(self, nom, costumes, sons=(), variables=None, listes=(), **options):
+        """La scène d'abord, puis un sprite par appel, de l'arrière vers l'avant."""
+        self.variables.update({n: "var-" + n for n in variables or {}})
+        c = Cible(self)
+        self.cibles.append((nom, costumes, list(sons), variables or {}, listes, options, c))
+        return c
+
+    def message(self, nom):
+        return self.messages.setdefault(nom, "msg-" + nom)
+
+    def _fichier(self, donnees, ext):
+        md5 = hashlib.md5(donnees).hexdigest()
+        self.fichiers[md5 + "." + ext] = donnees
+        return {"assetId": md5, "md5ext": md5 + "." + ext, "dataFormat": ext}
+
+    def costume(self, nom, image):
+        donnees, cx, cy = image
+        return dict(self._fichier(donnees, "png"), name=nom, bitmapResolution=1,
+                    rotationCenterX=cx, rotationCenterY=cy)
+
+    def son(self, nom, donnees):
+        octets, taux = donnees
+        return dict(self._fichier(octets, "wav"), name=nom, rate=taux,
+                    sampleCount=(len(octets) - 44) // 2)
+
+    def enregistrer(self, chemin, largeur, hauteur, cadence=60, extensions=("Gamepad",), moniteurs=(), options=SANS_LIMITES):
+        reglages = {"framerate": cadence, "runtimeOptions": options or {},
+                    "width": largeur, "height": hauteur}
+        note = ("Configuration for https://turbowarp.org/\nYou can move, resize, and minimize this comment, "
+                "but don't edit it by hand. This comment can be deleted to remove the stored settings.\n"
+                + json.dumps(reglages) + " // _twconfig_")
+        cibles = []
+        for i, (nom, costumes, sons, variables, listes, o, c) in enumerate(self.cibles):
+            d = {"isStage": i == 0, "name": nom,
+                 "variables": {self.variables[n]: [n, v] for n, v in variables.items()},
+                 "lists": {"liste-" + n: [n, []] for n in listes},
+                 "broadcasts": {} if i else {v: k for k, v in self.messages.items()},
+                 "blocks": c.blocs, "comments": {}, "currentCostume": 0, "costumes": costumes,
+                 "sounds": sons, "volume": 100, "layerOrder": i}
+            if i == 0:
+                d["comments"] = {"reglages": {"blockId": None, "x": 400, "y": 40, "width": 350, "height": 170,
+                                              "minimized": False, "text": note}}
+                d.update(tempo=60, videoTransparency=50, videoState="on", textToSpeechLanguage=None)
+            else:
+                d.update(visible=o.get("visible", True), x=o.get("x", 0), y=o.get("y", 0), size=o.get("size", 100),
+                         direction=90, draggable=False, rotationStyle=o.get("rotationStyle", "all around"))
+            cibles.append(d)
+        projet = {"targets": cibles, "monitors": list(moniteurs), "extensions": list(extensions),
+                  "extensionURLs": {"Gamepad": MANETTE} if "Gamepad" in extensions else {},
+                  "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": ""}}
+        with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("project.json", json.dumps(projet, ensure_ascii=False))
+            for nom, donnees in self.fichiers.items():
+                z.writestr(nom, donnees)
+
+
+# ------------------------------------------------------------ blocs en français
+def var(nom): return B("variable", {"nom": nom})
+def mettre(nom, v): return B("data_setvariableto", {"VARIABLE": nom}, VALUE=v)
+def ajouter(nom, v): return B("data_changevariableby", {"VARIABLE": nom}, VALUE=v)
+def plus(a, b): return B("operator_add", NUM1=a, NUM2=b)
+def moins(a, b): return B("operator_subtract", NUM1=a, NUM2=b)
+def divise(a, b): return B("operator_divide", NUM1=a, NUM2=b)
+def reste(a, b): return B("operator_mod", NUM1=a, NUM2=b)
+def fois(a, b): return B("operator_multiply", NUM1=a, NUM2=b)
+def sup(a, b): return B("operator_gt", OPERAND1=a, OPERAND2=b)
+def inf(a, b): return B("operator_lt", OPERAND1=a, OPERAND2=b)
+def egal(a, b): return B("operator_equals", OPERAND1=a, OPERAND2=b)
+def ou(a, b): return B("operator_or", OPERAND1=a, OPERAND2=b)
+def et(a, b): return B("operator_and", OPERAND1=a, OPERAND2=b)
+def si(c, *blocs): return B("control_if", CONDITION=c, SUBSTACK=blocs)
+def sinon(c, oui, non): return B("control_if_else", CONDITION=c, SUBSTACK=oui, SUBSTACK2=non)
+def non(c): return B("operator_not", OPERAND=c)
+def repeter(n, *blocs): return B("control_repeat", TIMES=n, SUBSTACK=blocs)
+def attendre_que(c): return B("control_wait_until", CONDITION=c)
+def toujours(*blocs): return B("control_forever", SUBSTACK=blocs)
+def jusqua(c, *blocs): return B("control_repeat_until", CONDITION=c, SUBSTACK=blocs)
+def recoit(m): return B("event_whenbroadcastreceived", {"BROADCAST_OPTION": m})
+def envoie(m): return B("event_broadcast", BROADCAST_INPUT=m)
+def drapeau(): return B("event_whenflagclicked")
+def aller(x, y): return B("motion_gotoxy", X=x, Y=y)
+def x_de(): return B("motion_xposition")
+def y_de(): return B("motion_yposition")
+def touche(nom): return B("sensing_touchingobject", TOUCHINGOBJECTMENU=Menu("sensing_touchingobjectmenu", {"TOUCHINGOBJECTMENU": nom}))
+def clavier(t): return B("sensing_keypressed", KEY_OPTION=Menu("sensing_keyoptions", {"KEY_OPTION": t}))
+def jouer(nom): return B("sound_play", SOUND_MENU=Menu("sound_sounds_menu", {"SOUND_MENU": nom}))
+def costume(v): return B("looks_switchcostumeto", COSTUME=v)
+def bouton(b, m): return B("Gamepad_buttonDown", b=Menu("Gamepad_menu_buttonMenu", {"buttonMenu": b}), i=Menu("Gamepad_menu_padMenu", {"padMenu": m}))
+def axe(a, m): return B("Gamepad_axisValue", b=Menu("Gamepad_menu_axisMenu", {"axisMenu": a}), i=Menu("Gamepad_menu_padMenu", {"padMenu": m}))
+
+
+def definir(modele, *noms, rapide=False):
+    """La tête d'un bloc personnalisé, et la fonction qui l'appelle. `modele`
+    contient un %s par nombre ou texte. rapide = sans rafraîchir l'écran."""
+    ids = ["arg-" + n for n in noms]
+    commun = {"tagName": "mutation", "children": [], "proccode": modele,
+              "argumentids": json.dumps(ids), "warp": "true" if rapide else "false"}
+    prototype = B("procedures_prototype", mutation=dict(
+        commun, argumentnames=json.dumps(noms, ensure_ascii=False), argumentdefaults=json.dumps([""] * len(noms))),
+        **{i: Menu("argument_reporter_string_number", {"VALUE": n}) for i, n in zip(ids, noms)})
+    return (B("procedures_definition", custom_block=prototype),
+            lambda *valeurs: B("procedures_call", mutation=commun, **dict(zip(ids, valeurs))))
+
+
+def parametre(nom): return B("argument_reporter_string_number", {"VALUE": nom})
