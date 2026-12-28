@@ -308,6 +308,72 @@ class PetitProjet(unittest.TestCase):
         jeu._charger_sauvegarde(dossier)
         self.assertEqual(jeu.record, 5)
 
+    # --- blocs Python
+    def refuse(self, *blocs):
+        with self.assertRaises(traduire.ErreurTraduction) as e:
+            self.lancer([drapeau(), *blocs], variables={"score": 0})
+        return str(e.exception)
+
+    def test_python(self):
+        code = """# Compte sans toucher aux lignes d'un texte
+total = 0
+for i in range(1, 4):
+
+    total += i
+jeu.mot = \"\"\"deux
+lignes\"\"\"
+self.x = total"""
+        jeu = self.lancer([drapeau(), si(test_python("not jeu.score > 3"), python(code)),
+                           mettre("score", plus(valeur_python("self.x * 2  # le double"), 1)),
+                           python("jeu.score += total")], variables={"score": 0, "mot": 0})
+        self.images(2)
+        self.assertEqual((jeu.mot, jeu.score), ("deux\nlignes", 19))
+        with open(self.fichier, encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn("if not jeu.score > 3:", source)
+        self.assertNotRegex(source, r"[ ]\n")
+
+    def test_python_vide(self):
+        self.lancer([drapeau(), python("")], [drapeau(), python("# rien")], [drapeau(), toujours(python("\n"))])
+        self.images(2)
+
+    def test_python_qui_attend(self):
+        jeu = self.lancer([drapeau(), python("for i in range(3):\n    jeu.score = i\n    yield attendre(0.05)"), mettre("score", 10)],
+                          variables={"score": 0})
+        self.images(1)
+        self.assertEqual(jeu.score, 0)
+        self.images(12, 0.03)
+        self.assertEqual(jeu.score, 10)
+
+    def test_python_dans_un_bloc_personnalise(self):
+        tete, monter = definir("monter de %s", "pas")
+        jeu = self.lancer([drapeau(), monter(5), python("yield from self.monter_de(7)")],
+                          [tete, python("self.y += pas\nyield")])
+        self.images(3)
+        self.assertEqual(jeu.sprites[1].y, 12)
+
+    def test_python_type_des_variables(self):
+        """Une variable écrite en Python n'est plus sûre d'être un nombre."""
+        jeu = self.lancer([drapeau(), python("jeu.score = '4'"), mettre("score", plus(var("score"), 1))], variables={"score": 0})
+        self.images(1)
+        self.assertEqual(jeu.score, 5)
+
+    def test_python_refuse(self):
+        self.assertIn("Sprite : Python, ligne 2 : ", self.refuse(python("a = 1\nif a")))
+        self.assertIn("ne finit jamais", self.refuse(python("while True:\n    self.x += 1")))
+        self.assertIn("yield from self.glisser", self.refuse(python("self.glisser(1, 0, 0)")))
+        self.assertIn("yield attendre", self.refuse(python("attendre(1)")))
+        self.assertIn("va dans un bloc Python", self.refuse(mettre("score", valeur_python("(yield)"))))
+        self.assertIn("est déposé", self.refuse(python(var("score"))))
+        tete, _ = definir("sauter")
+        self.assertIn("yield from self.sauter", self._refuse_bloc(tete, "self.sauter()", "yield"))
+        self.assertIn("est instantané", self._refuse_bloc(tete, "yield from self.sauter()", "self.y = 3"))
+
+    def _refuse_bloc(self, tete, code, corps):
+        with self.assertRaises(traduire.ErreurTraduction) as e:
+            self.lancer([drapeau(), python(code)], [tete, python(corps)])
+        return str(e.exception)
+
 
 if __name__ == "__main__":
     unittest.main()

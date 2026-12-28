@@ -80,7 +80,7 @@ class Menu(B):
     """Un menu déroulant posé dans un bloc."""
 
 
-BOOLEENS = {"operator_gt", "operator_lt", "operator_equals", "operator_and", "operator_or",
+BOOLEENS = {"marquis_pythonTest", "operator_gt", "operator_lt", "operator_equals", "operator_and", "operator_or",
             "operator_not", "sensing_touchingobject", "sensing_keypressed",
             "Gamepad_buttonDown", "data_listcontainsitem", "sensing_touchingcolor",
             "sensing_coloristouchingcolor", "sensing_mousedown", "operator_contains", "marquis_appuie"}
@@ -287,6 +287,9 @@ def animer_une_fois(nom, ips): return B("marquis_animerUneFois", NOM=nom, IPS=ip
 def appuie(joueur, b): return B("marquis_appuie", {"J": str(joueur), "B": b})
 def vitesse_x(): return B("marquis_vitesseX")
 def vitesse_y(): return B("marquis_vitesseY")
+def python(code): return B("marquis_python", CODE=code)
+def valeur_python(code): return B("marquis_pythonValeur", CODE=code)
+def test_python(code): return B("marquis_pythonTest", CODE=code)
 
 
 def definir(modele, *noms, rapide=False):

@@ -8,9 +8,11 @@ arrête tout avec un message clair : rien n'est ignoré en silence.
 """
 
 import argparse
+import ast
 import base64
 import builtins
 import copy
+import inspect
 import io
 import json
 import keyword
@@ -102,6 +104,41 @@ def litteral(v):
     return Code(json.dumps(v, ensure_ascii=False), "texte", valeur=v)
 
 
+ERREURS_PYTHON = [
+    (r"unterminated (triple-quoted )?(f-)?string.*|EOL while scanning.*", "il manque un guillemet"),
+    (r"expected ':'", "il manque « : » à la fin de la ligne"),
+    (r"expected an indented block.*", "il faut des lignes décalées (4 espaces) sous celle qui finit par « : »"),
+    (r"unexpected indent", "cette ligne est trop décalée"),
+    (r"unindent does not match.*", "le décalage de cette ligne ne suit pas les autres"),
+    (r"'(.)' was never closed", r"« \1 » n'est jamais refermé"),
+    (r"unmatched '(.)'", r"« \1 » est en trop"),
+    (r"invalid syntax\. Maybe you meant '==' or ':=' instead of '='\?", "pour comparer, écris « == »"),
+    (r"invalid syntax\. Perhaps you forgot a comma\?", "il manque peut-être une virgule"),
+    (r"unexpected EOF.*|.*was never closed", "le code s'arrête trop tôt"),
+    (r"invalid syntax", "Python ne comprend pas cette ligne"),
+    (r"cannot assign to (.*?) here.*|cannot assign to (.*)", "on ne peut pas donner une valeur à ceci"),
+    (r"invalid decimal literal", "un nom ne commence pas par un chiffre"),
+    (r"invalid (non-printable )?character.*", "un caractère n'est pas permis ici"),
+]
+
+
+def francais(message):
+    """Le message d'une erreur de syntaxe de Python, en français."""
+    for modele, texte in ERREURS_PYTHON:
+        m = re.fullmatch(modele, message)
+        if m:
+            return m.expand(texte)
+    return message
+
+
+def cede(arbre):
+    """Y a-t-il un `yield` au niveau du code, hors des fonctions définies dedans ?"""
+    if isinstance(arbre, (ast.Yield, ast.YieldFrom)):
+        return True
+    return any(cede(n) for n in ast.iter_child_nodes(arbre)
+               if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)))
+
+
 class Projet:
     def __init__(self, chemin):
         self.zip = zipfile.ZipFile(chemin)
@@ -172,9 +209,10 @@ class Projet:
         lignes += ["", "", 'if __name__ == "__main__":',
                    "    jeu.lancer([%s], __file__)" % ", ".join(c.classe for c in self.cibles)]
         if self.problemes:
-            raise ErreurTraduction("Je ne sais pas encore traduire :\n" + "\n".join(
+            python = all(" : Python" in p for p in self.problemes)
+            raise ErreurTraduction(("À corriger dans un bloc Python :\n" if python else "Je ne sais pas encore traduire :\n") + "\n".join(
                 "  - " + p for p in dict.fromkeys(self.problemes)))
-        return "\n".join(lignes) + "\n"
+        return "\n".join(l if l.strip() else "" for l in lignes) + "\n"
 
     def _touches_manettes(self, classes):
         """Quelle touche du clavier chaque bouton de manette enfonce. Un projet
@@ -629,6 +667,8 @@ class Cible:
         if op == "procedures_call":
             appel, attend = self._appel(b)
             return Code("(yield from %s)" % appel if attend else appel) if appel else litteral("")
+        if op in ("marquis_pythonValeur", "marquis_pythonTest"):
+            return self._valeur_python(b)
         if op in ("Gamepad_buttonDown", "Gamepad_axisValue"):
             quoi, manette = self.menu(b, "b"), self.menu(b, "i")
             if quoi and manette:
@@ -811,6 +851,8 @@ class Cible:
             return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
         if op == "sound_playuntildone":
             return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
+        if op == "marquis_python":
+            return self._python(b)
         if op == "sensing_setdragmode":
             return ["self.glissable = %s" % (b["fields"]["DRAG_MODE"][0] == "draggable")]
         if op in ("pen_changePenColorParamBy", "pen_setPenColorParamTo"):
@@ -843,7 +885,11 @@ class Cible:
             v = self.condition(b, cle) if genre == "%b" else self.entree(b, cle, "")
             self.change |= self.projet.degrader((id(self), m["proccode"], nom), v.type)
             args.append(v.texte)
-        variante = (m["proccode"], self.rapide or p["rapide"])
+        v = self._variante(m["proccode"], p, self.rapide or p["rapide"])
+        return "self.%s(%s)" % (v["nom"], ", ".join(args)), v["attend"]
+
+    def _variante(self, code, p, rapide):
+        variante = (code, rapide)
         if variante not in self.variantes:
             # Appelé depuis un bloc « sans rafraîchir », un bloc ordinaire l'est aussi.
             nom = p["nom"] if variante[1] == p["rapide"] else identifiant(p["nom"] + "_sans_rafraichir", self.pris)
@@ -851,7 +897,101 @@ class Cible:
             self.change = True
         v = self.variantes[variante]
         self.cede |= v["attend"]
-        return "self.%s(%s)" % (v["nom"], ", ".join(args)), v["attend"]
+        return v
+
+    # --- blocs Python
+    def _lire_python(self, b):
+        """(code, arbre) du Python écrit dans un bloc, ou (code, None) s'il a une erreur."""
+        v = (b["inputs"].get("CODE") or [1, [10, ""]])[1]
+        if not isinstance(v, list) or v[0] in (12, 13):
+            self.probleme("un bloc est déposé dans le Python d'un autre : écris le code à la place")
+            return "", None
+        code = str(v[1]).replace("\r\n", "\n").rstrip()
+        valeur = b["opcode"] != "marquis_python"
+        if valeur and code and code.strip()[0] != "#":
+            code = code.strip()
+        try:
+            arbre = ast.parse(code, mode="eval" if valeur else "exec", feature_version=(3, 7))
+        except (SyntaxError, ValueError) as e:
+            ligne = getattr(e, "lineno", None) or 1
+            montre = (code.split("\n") + [""])[min(ligne, code.count("\n") + 1) - 1].strip()
+            self.probleme("Python, ligne %d : %s\n      %s" % (ligne, francais(getattr(e, "msg", str(e))), montre))
+            return code, None
+        self._examiner(arbre)
+        return code, arbre
+
+    def _examiner(self, arbre):
+        """Ce que le Python d'un bloc change pour le reste du projet."""
+        for n in ast.walk(arbre):
+            # Une variable écrite par du Python peut contenir n'importe quoi.
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store):
+                for cle, nom in self.projet.variables.items():
+                    if cle[1] == "variables" and nom.split(".")[1] == n.attr:
+                        self.change |= self.projet.degrader(cle, "inconnu")
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                for scratch, nom in self.params.items():
+                    if nom == n.id:
+                        self.change |= self.projet.degrader((id(self), self.proc, scratch), "inconnu")
+        attendus = {id(n.value) for n in ast.walk(arbre) if isinstance(n, ast.YieldFrom)}
+        for n in ast.walk(arbre):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id in ("self", "jeu")):
+                continue
+            nom, qui = n.func.attr, n.func.value.id
+            attend = inspect.isgeneratorfunction(getattr(marquis.Sprite if qui == "self" else marquis.Jeu, nom, None))
+            code = next((c for c, p in self.procedures.items() if p["nom"] == nom), None) if qui == "self" else None
+            if code:
+                p = self.procedures[code]
+                attend = self._variante(code, p, p["rapide"])["attend"]
+            if attend and id(n) not in attendus:
+                self.probleme("Python, ligne %d : %s.%s prend du temps, écris « yield from %s.%s(…) »" % (n.lineno, qui, nom, qui, nom))
+            elif code and not attend and id(n) in attendus:
+                self.probleme("Python, ligne %d : %s.%s est instantané, enlève « yield from »" % (n.lineno, qui, nom))
+
+    def _python(self, b):
+        code, arbre = self._lire_python(b)
+        if arbre is None:
+            return []
+        if cede(arbre):
+            self.cede = True
+        else:
+            for n in ast.walk(arbre):
+                if isinstance(n, ast.While) and isinstance(n.test, ast.Constant) and n.test.value and not any(
+                        isinstance(x, (ast.Break, ast.Return, ast.Raise)) for x in ast.walk(n)):
+                    self.probleme("Python, ligne %d : cette boucle ne finit jamais, mets un « yield » dedans "
+                                  "pour passer à l'image suivante" % n.lineno)
+        for n in ast.walk(arbre):
+            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "attendre":
+                self.probleme("Python, ligne %d : écris « yield attendre(…) »" % n.lineno)
+        # Une chaîne sur plusieurs lignes ne doit pas être décalée : ses lignes
+        # restent collées à la première.
+        suite = set()
+        for n in ast.walk(arbre):
+            if isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
+                suite.update(range(n.lineno + 1, n.end_lineno + 1))
+        lignes = []
+        for numero, ligne in enumerate(code.split("\n"), 1):
+            if numero in suite:
+                lignes[-1] += "\n" + ligne
+            else:
+                lignes.append(ligne.rstrip() if numero + 1 not in suite else ligne)
+        while lignes and not lignes[0].strip():
+            lignes.pop(0)
+        return lignes if arbre.body else lignes + ["pass"]
+
+    def _valeur_python(self, b):
+        code, arbre = self._lire_python(b)
+        if arbre is None:
+            return litteral(0)
+        corps = arbre.body
+        if cede(arbre):
+            self.probleme("Python : « yield » va dans un bloc Python, pas dans une valeur")
+        texte = ast.get_source_segment(code, corps) or code
+        if isinstance(corps, (ast.Compare, ast.UnaryOp)) and "\n" not in texte and (
+                isinstance(corps, ast.Compare) or isinstance(corps.op, ast.Not)):
+            return Code(texte, "booleen", COMPARE if isinstance(corps, ast.Compare) else NON)
+        simple = isinstance(corps, (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Constant))
+        return Code(texte if simple else "(%s)" % texte)
 
     # --- méthodes
     def analyser(self):
@@ -899,7 +1039,7 @@ class Cible:
             if tete is None or not b["next"]:
                 continue
             corps = self._methode(b["next"])
-            scripts.append([tete[0], "def %s(self):" % identifiant(tete[1], pris)] + ["    " + l for l in corps])
+            scripts.append([tete[0], "def %s(self):" % identifiant(tete[1], pris)] + ["    " + l for l in corps or ["pass"]])
         sorties, faites = [], set()
         while set(self.variantes) - faites:  # un bloc peut en réclamer un autre
             for (code, rapide), v in list(self.variantes.items()):

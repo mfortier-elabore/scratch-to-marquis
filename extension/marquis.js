@@ -121,7 +121,11 @@
           {opcode: 'animerUneFois', blockType: C, text: 'animer [NOM] une fois à [IPS] costumes par seconde', arguments: {NOM: animation, IPS: n(10)}},
           {func: 'planche', blockType: Scratch.BlockType.BUTTON, text: 'Découper une planche en costumes'},
           '---',
-          {opcode: 'appuie', blockType: Scratch.BlockType.BOOLEAN, text: 'joueur [J] appuie sur [B] ?', arguments: {J: menu('joueurs'), B: menu('boutons')}}
+          {opcode: 'appuie', blockType: Scratch.BlockType.BOOLEAN, text: 'joueur [J] appuie sur [B] ?', arguments: {J: menu('joueurs'), B: menu('boutons')}},
+          '---',
+          {opcode: 'python', blockType: C, text: 'Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: '# mon code'}}},
+          {opcode: 'pythonValeur', blockType: R, text: 'valeur Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.x + 10'}}},
+          {opcode: 'pythonTest', blockType: Scratch.BlockType.BOOLEAN, text: 'Python [CODE] ?', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.y > 0'}}}
         ],
         menus: {
           cotes: {acceptReporters: false, items: ['haut', 'bas', 'gauche', 'droite']},
@@ -167,6 +171,11 @@
       util.target.setCostume(liste[n]);
       util.yield();
     }
+
+    // Le Python tourne seulement en pygame : ici, dans Scratch, ces blocs ne font rien.
+    python () {}
+    pythonValeur () { return ''; }
+    pythonTest () { return false; }
 
     appuie ({J, B}) { return appuie(Number(J), B); }
   }
