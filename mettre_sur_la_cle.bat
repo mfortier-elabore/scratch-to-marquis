@@ -16,6 +16,15 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-for /d %%J in ("%CLE%\*") do if exist "%%J\marquis.py" if exist "%%J\lancer" if exist "%%J\lancer.sh" del "%%J\lancer.sh"
+pushd "%CLE%"
+for /d %%J in (*) do call :nettoyer "%%J"
+popd
 echo Termine. Ejecte la cle, puis branche-la dans le Pi.
 pause
+exit /b
+
+:nettoyer
+if not exist "%~1\marquis.py" exit /b
+if not exist "%~1\lancer" exit /b
+if exist "%~1\lancer.sh" del /f "%~1\lancer.sh"
+exit /b
