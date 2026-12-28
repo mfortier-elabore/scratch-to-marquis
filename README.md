@@ -42,7 +42,9 @@ Dans tous les jeux :
 
 ## Sur le RetroPie
 
-Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, temps par image) et `journal.txt` (erreurs). Le lanceur les copie aussi dans `/opt/retropie/configs/ports` : une clé USB RetroPie branchée ensuite les reçoit dans `retropie/configs/from_retropie/configs/ports`.
+Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Le lanceur cherche lui-même un Python qui a pygame 2, en commençant par celui des autres lanceurs du dossier `ports`. Si le jeu ne démarre pas, l'erreur reste à l'écran une minute.
+
+Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, temps par image) et `journal.txt` (erreurs). Le lanceur les copie aussi dans `/opt/retropie/configs` : une clé USB RetroPie branchée ensuite les reçoit dans `retropie/configs/from_retropie/configs`, sous `ports/rapports` ou `all/emulationstation/rapports`.
 
 ## Le code
 

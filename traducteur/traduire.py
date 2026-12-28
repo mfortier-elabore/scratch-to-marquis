@@ -230,6 +230,8 @@ class Projet:
         for c in self.cibles:
             c.exporter_medias(dossier)
         shutil.copyfile(MOTEUR, os.path.join(dossier, "marquis.py"))
+        with open(os.path.join(os.path.dirname(MOTEUR), "lancer.sh"), encoding="utf-8") as f:
+            ecrire(os.path.join(dossier, "lancer.sh"), f.read())
         ecrire(os.path.join(dossier, nom + ".py"), code)
         lanceur = os.path.join(sortie, nom + ".sh")
         ecrire(lanceur, LANCEUR.format(nom=nom))
@@ -238,23 +240,13 @@ class Projet:
 
 
 LANCEUR = """#!/bin/bash
-# Lanceur RetroPie. Les erreurs vont dans journal.txt, les temps dans mesure.txt.
+# Lanceur RetroPie. En cas de problème : {nom}/journal.txt
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
   echo "Ce fichier est pour le RetroPie. Sur ce PC, double-clique sur tester.bat."
   read -r -p "Appuie sur Entrée pour fermer."
   exit 1
 esac
-cd "$(dirname "$0")/{nom}" || exit 1
-# Le Python du système, ou à défaut un environnement du dossier personnel qui a pygame.
-for PY in python3 ~/*/bin/python3 ~/.*/bin/python3 python3; do
-  "$PY" -c "import pygame" 2>/dev/null && break
-done
-{{ grep PRETTY_NAME /etc/os-release; "$PY" --version; }} > journal.txt 2>&1
-"$PY" {nom}.py --mesure >> journal.txt 2>&1
-# RetroPie copie ce dossier sur la clé USB la prochaine fois qu'on la branche.
-RAPPORT=/opt/retropie/configs/ports/{nom}
-mkdir -p "$RAPPORT" 2>/dev/null && cp journal.txt mesure.txt "$RAPPORT" 2>/dev/null
-sync
+bash "$(dirname "$0")/{nom}/lancer.sh" {nom}
 """
 
 

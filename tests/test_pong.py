@@ -68,8 +68,9 @@ class Pong(unittest.TestCase):
                 ast.parse(f.read(), feature_version=(3, 7))
 
     def test_lanceur_en_fins_de_ligne_unix(self):
-        with open(os.path.join(self.dossier.name, "pong.sh"), "rb") as f:
-            self.assertNotIn(b"\r", f.read())
+        for nom in ("pong.sh", os.path.join("pong", "lancer.sh")):
+            with open(os.path.join(self.dossier.name, nom), "rb") as f:
+                self.assertNotIn(b"\r", f.read())
 
     def test_tester_refuse_un_autre_fichier(self):
         """Le mauvais fichier glissé donne un message, avant toute installation."""
