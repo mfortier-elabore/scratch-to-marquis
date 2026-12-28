@@ -1,0 +1,7 @@
+__pycache__/
+node_modules/
+package-lock.json
+package.json
+a-copier-sur-le-pi/
+# Jeux et configurations du Pi : images et musiques de tiers, à ne pas publier.
+ref/
