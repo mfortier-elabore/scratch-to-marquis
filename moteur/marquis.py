@@ -2294,7 +2294,7 @@ class Jeu:
     def partie(self, classes, dossier):
         """La partie, une image à la fois. Une page web a sa propre horloge :
         elle demande l'image suivante quand elle est prête, sans `lancer`."""
-        mesure = _Mesure(self) if "--mesure" in sys.argv else None
+        mesure, vignette = _Mesure(self) if "--mesure" in sys.argv else None, None
         try:
             if self._conservees:
                 self._charger_sauvegarde(dossier)
@@ -2314,10 +2314,17 @@ class Jeu:
                     self._sauvegarder()
                 if mesure:
                     mesure.noter(t1 - t0, t2 - t1, t3 - t2, time.perf_counter() - t0)
+                    if images in (2 * self.images_par_seconde, 10 * self.images_par_seconde):
+                        vignette = self.ecran.copy()  # pour le menu « Mes jeux »
         finally:
             self._sauvegarder()
             if mesure:
                 mesure.ecrire(os.path.join(dossier, "mesure.txt"))
+            if vignette:
+                try:
+                    pygame.image.save(vignette, os.path.join(dossier, "vignette.png"))
+                except (OSError, pygame.error):
+                    pass
             fermer()
 
 

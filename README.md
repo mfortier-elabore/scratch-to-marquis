@@ -76,6 +76,10 @@ Un piano ou un clavier MIDI branché en USB se lit avec les blocs Marquis, sur l
 
 60 est le do du milieu. Exemple : `exemples/piano/piano.sb3`. Les sons viennent de Scratch (MPL-2.0) et voyagent avec le jeu dans `musique.zip`, seulement s'il fait de la musique.
 
+## Le menu « Mes jeux » du RetroPie
+
+Chaque jeu exporté apporte aussi `mes_jeux.sh`, un menu qui montre tous les jeux en Python de `roms/ports` avec une image de la dernière partie. A ou Start lance un jeu, et le menu revient quand on le quitte. Le même menu sert à tous les jeux : décompresser un nouveau jeu le met à jour.
+
 ## Du Python dans les blocs
 
 Trois blocs Marquis contiennent du Python : **Python** (à empiler), **valeur Python** (rond) et **Python ?** (à six côtés). Un double-clic sur le bloc, ou un clic sur son texte, ouvre la fenêtre de code : couleurs, auto-complétion, erreurs soulignées et liste de ce qui est disponible à cet endroit.

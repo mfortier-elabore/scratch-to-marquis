@@ -133,7 +133,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter}) => {
     py.canvas.setCanvas2D(canvas);
     py.setStdout({batched: t => dire('sortie', t)});
     await py.loadPackage('pygame-ce', {messageCallback: () => {}});
-    for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/lancer']) {
+    for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/mes_jeux.py', 'moteur/lancer']) {
       py.FS.mkdirTree('/ide/' + f.split('/')[0]);
       py.FS.writeFile('/ide/' + f, await octets('../' + f));
     }

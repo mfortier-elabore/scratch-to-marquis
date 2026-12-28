@@ -360,7 +360,7 @@ class Projet:
 
     def exporter(self, sortie):
         code = self.python()  # d'abord : rien n'est écrit si la traduction échoue
-        nom = nom_de_fichier(self.nom, {"marquis"})
+        nom = nom_de_fichier(self.nom, {"marquis", "mes_jeux"})
         dossier = os.path.join(sortie, nom)
         for sous in ("images", "sons"):
             os.makedirs(os.path.join(dossier, sous), exist_ok=True)
@@ -379,7 +379,19 @@ class Projet:
         lanceur = os.path.join(sortie, nom + ".sh")
         ecrire(lanceur, LANCEUR.format(nom=nom))
         os.chmod(lanceur, 0o755)
+        ajouter_menu(sortie)
         return os.path.join(dossier, nom + ".py")
+
+
+def ajouter_menu(sortie):
+    """Le menu commun de tous les jeux du dossier : mes_jeux.sh."""
+    moteur, dossier = os.path.dirname(MOTEUR), os.path.join(sortie, "mes_jeux")
+    os.makedirs(dossier, exist_ok=True)
+    for nom in ("mes_jeux.py", "marquis.py", "lancer"):
+        with open(os.path.join(moteur, nom), encoding="utf-8") as f:
+            ecrire(os.path.join(dossier, nom), f.read())
+    ecrire(os.path.join(sortie, "mes_jeux.sh"), LANCEUR.format(nom="mes_jeux"))
+    os.chmod(os.path.join(sortie, "mes_jeux.sh"), 0o755)
 
 
 MUSIQUE = re.compile(r"\b(note|tambour|jouer_avec)\(")  # aussi dans web/jeu.html et outils/editeur-python/src/projets.js

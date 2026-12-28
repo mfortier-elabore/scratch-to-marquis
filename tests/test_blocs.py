@@ -9,6 +9,7 @@ import zipfile
 import collections
 import base64
 import gzip
+import importlib.util
 import json
 import os
 import sys
@@ -136,6 +137,40 @@ class Musique(unittest.TestCase):
         self.assertTrue(p.enfoncee(64))
         self.assertFalse(p.enfoncee(60))
         self.assertEqual([n[2] for n in jeu._musique._en_cours], [0, marquis.math.inf])
+
+
+class MenuCommun(unittest.TestCase):
+    def test_choisir_un_jeu(self):
+        with tempfile.TemporaryDirectory() as d:
+            for projet in ("canons/canons", "pong/pong", "grimpette/grimpette"):
+                traduire.Projet(os.path.join(RACINE, "exemples", projet + ".sb3")).exporter(d)
+            for nom, contenu in (("GalacticPongLauncher", "source venv/bin/activate\npython main.py"),
+                                 ("doom", '"/opt/retropie/runcommand.sh" 0 _PORT_ doom')):
+                with open(os.path.join(d, nom + ".sh"), "w") as f:
+                    f.write("#!/bin/bash\n" + contenu + "\n")
+            menu = importlib.util.spec_from_file_location("mes_jeux", os.path.join(d, "mes_jeux", "mes_jeux.py"))
+            m = importlib.util.module_from_spec(menu)
+            menu.loader.exec_module(m)
+            essai = m.Menu()
+            self.assertEqual([j.titre for j in essai.jeux], ["Canons", "Galactic Pong", "Grimpette", "Pong"])
+            essai.ouvrir()
+            # Le premier appui vient du jeu qu'on quitte : il ne compte pas.
+            suite = [{"A"}, set(), {"droite"}, set(), {"bas"}, set(), {"Start"}, set()]
+            essai.jeu.joueur = lambda n: type("J", (), {
+                "manette_appuie": lambda s, b: False, "appuie": lambda s, b: b in suite[0]})()
+            vrai = essai.appuis
+
+            def appuis():
+                try:
+                    return vrai()
+                finally:
+                    suite.pop(0)
+            essai.appuis = appuis
+            self.assertEqual(essai.choisir().nom, "pong")
+            lances, m.subprocess.call = [], lambda commande, **_: lances.append(commande) or 0
+            essai.jouer(essai.jeux[3])
+            self.assertEqual(lances, [["bash", os.path.join(d, "pong.sh")]])
+            self.assertEqual(m.Menu().choix, 3)
 
 
 class Manettes(unittest.TestCase):
