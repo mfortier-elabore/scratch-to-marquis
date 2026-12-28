@@ -71,6 +71,13 @@ class Pong(unittest.TestCase):
         with open(os.path.join(self.dossier.name, "pong.sh"), "rb") as f:
             self.assertNotIn(b"\r", f.read())
 
+    def test_tester_refuse_un_autre_fichier(self):
+        """Le mauvais fichier glissé donne un message, avant toute installation."""
+        r = subprocess.run([sys.executable, os.path.join(RACINE, "tester.py"), __file__],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(b"pas un projet .sb3", r.stderr)
+
     def test_bloc_inconnu_refuse(self):
         """Un bloc non traduit est nommé, et rien n'est écrit."""
         with zipfile.ZipFile(PONG) as z:

@@ -6,14 +6,16 @@ Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou 
 
 ## Essayer
 
-Il faut Python et pygame 2 (ou pygame-ce).
+Sous Windows, il faut seulement [Python](https://www.python.org/downloads/) :
 
-1. Ouvrir `exemples/pong/pong.sb3` dans [TurboWarp](https://desktop.turbowarp.org/) et cliquer le drapeau vert.
-2. Sous Windows, glisser `pong.sb3` sur `tester.bat`. Ailleurs :
+- Double-cliquer sur `tester.bat` joue le Pong d'exemple.
+- Glisser un fichier `.sb3` sur `tester.bat` joue ce projet.
 
-   ```bash
-   python traducteur/traduire.py exemples/pong/pong.sb3 a-copier-sur-le-pi --jouer
-   ```
+Au premier lancement, `tester.bat` crée un environnement Python privé dans `.venv` et y installe pygame-ce. Pour repartir à neuf, supprimer `.venv`. En cas d'erreur, la fenêtre reste ouverte avec le message.
+
+Ailleurs : `python3 tester.py [projet.sb3]`.
+
+Pour voir ou modifier les blocs, ouvrir `exemples/pong/pong.sb3` dans [TurboWarp](https://desktop.turbowarp.org/).
 
 | | Joueur 1 | Joueur 2 |
 | --- | --- | --- |
@@ -28,11 +30,14 @@ Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu
 
 ## Le code
 
+- `tester.py` prépare `.venv`, traduit et joue. `tester.bat` le lance sous Windows.
 - `traducteur/traduire.py` lit le `.sb3` et écrit le Python.
 - `moteur/marquis.py` est copié avec chaque jeu. Il dépend seulement de pygame, pas de numpy.
 - `exemples/pong/fabriquer_pong.py` recrée `pong.sb3`.
 
 ## Tests
+
+Avec un Python qui a pygame, par exemple celui de `.venv` :
 
 ```bash
 python -m unittest discover tests

@@ -157,6 +157,11 @@ class Projet:
 
 LANCEUR = """#!/bin/bash
 # Lanceur RetroPie. Les erreurs vont dans journal.txt, les temps dans mesure.txt.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  echo "Ce fichier est pour le RetroPie. Sur ce PC, double-clique sur tester.bat."
+  read -r -p "Appuie sur Entrée pour fermer."
+  exit 1
+esac
 cd "$(dirname "$0")/{nom}" || exit 1
 python3 --version > journal.txt 2>&1
 python3 {nom}.py --mesure >> journal.txt 2>&1

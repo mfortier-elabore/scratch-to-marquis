@@ -1,0 +1,2 @@
+# pygame-ce s'importe comme pygame et suit les Python recents.
+pygame-ce>=2.1.3
