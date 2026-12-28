@@ -26,7 +26,7 @@ Quitter : Échap, ou Select + Start.
 
 ## Sur le RetroPie
 
-Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, temps par image) et `journal.txt` (erreurs).
+Copier le contenu de `a-copier-sur-le-pi` (le fichier `.sh` et le dossier du jeu) dans `roms/ports`, puis redémarrer EmulationStation. Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, temps par image) et `journal.txt` (erreurs). Le lanceur les copie aussi dans `/opt/retropie/configs/ports` : une clé USB RetroPie branchée ensuite les reçoit dans `retropie/configs/from_retropie/configs/ports`.
 
 ## Le code
 

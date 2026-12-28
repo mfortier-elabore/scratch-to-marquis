@@ -163,8 +163,16 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
   exit 1
 esac
 cd "$(dirname "$0")/{nom}" || exit 1
-python3 --version > journal.txt 2>&1
-python3 {nom}.py --mesure >> journal.txt 2>&1
+# Le Python du système, ou à défaut un environnement du dossier personnel qui a pygame.
+for PY in python3 ~/*/bin/python3 ~/.*/bin/python3 python3; do
+  "$PY" -c "import pygame" 2>/dev/null && break
+done
+{{ grep PRETTY_NAME /etc/os-release; "$PY" --version; }} > journal.txt 2>&1
+"$PY" {nom}.py --mesure >> journal.txt 2>&1
+# RetroPie copie ce dossier sur la clé USB la prochaine fois qu'on la branche.
+RAPPORT=/opt/retropie/configs/ports/{nom}
+mkdir -p "$RAPPORT" 2>/dev/null && cp journal.txt mesure.txt "$RAPPORT" 2>/dev/null
+sync
 """
 
 
