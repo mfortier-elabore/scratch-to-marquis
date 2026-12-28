@@ -26,10 +26,15 @@ import importlib.util, io, os, sys, zipfile
 sys.path.insert(0, "/ide/traducteur")
 import traduire, marquis
 
-def ouvrir(chemin):
-    global jeu, partie, dossier
+def traduire_projet(chemin):
     fichier = traduire.Projet(chemin).exporter("/jeux")
+    with open(fichier, encoding="utf-8") as f:
+        return fichier, f.read()
+
+def ouvrir(fichier):
+    global jeu, partie, dossier
     dossier = os.path.dirname(fichier)
+    sys.path.append(dossier)  # pour les autres fichiers .py d'un jeu tout en Python
     spec = importlib.util.spec_from_file_location("jeu_traduit", fichier)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -37,8 +42,6 @@ def ouvrir(chemin):
                and c not in (marquis.Sprite, marquis.Scene)]
     jeu = module.jeu
     partie = jeu.partie(classes, dossier)
-    with open(fichier, encoding="utf-8") as f:
-        return f.read()
 
 def image():
     return next(partie, "fini") != "fini"
@@ -58,31 +61,68 @@ def pour_le_pi():
     return tampon.getvalue()
 `;
 
-const message = e => {
+// Ce que Python dit d'une erreur, et la ligne du jeu où elle est arrivée.
+const erreur = e => {
   const t = String(e.message || e).trim();
   const i = t.lastIndexOf('ErreurTraduction: ');
-  return i >= 0 ? t.slice(i + 18) : t;
+  if (i >= 0) return dire('erreur', t.slice(i + 18));
+  const lignes = [...t.matchAll(/File "\/jeux\/(?!.*marquis\.py).*", line (\d+)/g)];
+  const ligne = lignes.length ? +lignes[lignes.length - 1][1] : 0;
+  let quoi = t.split('\n').pop();
+  if (/^KeyboardInterrupt/.test(quoi)) quoi = 'Une boucle tourne sans jamais laisser passer une image. Mets un « yield » dedans.';
+  parent.postMessage({quoi: 'erreur', valeur: (ligne ? `Ligne ${ligne} : ` : '') + quoi, ligne, detail: t}, location.origin);
 };
 
-const jouer = async ({nom, projet, exporter}) => {
+// Coupe un script qui ne rend jamais la main, avant qu'il gèle la page (et
+// l'éditeur avec) : Python regarde cette adresse de temps en temps.
+const PATIENCE = 6000;
+let limite = Infinity;
+const chien = {
+  get 0() {
+    if (performance.now() <= limite) return 0;
+    limite = Infinity;
+    return 2; // le numéro de Ctrl+C
+  },
+  set 0(v) {}
+};
+const surveiller = action => {
+  limite = performance.now() + PATIENCE;
+  try { return action(); } finally { limite = Infinity; }
+};
+
+// projet : un .sb3; ou fichiers : {chemin: octets}, un jeu tout en Python.
+const jouer = async ({nom, projet, fichiers, principal, exporter}) => {
   try {
     dire('etat', 'Chargement de Python…');
     const py = await loadPyodide({indexURL: './pyodide/'});
     py.canvas.setCanvas2D(canvas);
-    await py.loadPackage('pygame-ce');
+    py.setStdout({batched: t => dire('sortie', t)});
+    await py.loadPackage('pygame-ce', {messageCallback: () => {}});
     for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/lancer']) {
       py.FS.mkdirTree('/ide/' + f.split('/')[0]);
       py.FS.writeFile('/ide/' + f, await octets('../' + f));
     }
-    dire('etat', 'Traduction des blocs…');
-    const chemin = '/' + nom.replace(/\//g, '_');
-    py.FS.writeFile(chemin, projet);
     py.runPython(DEPART);
-    dire('python', py.globals.get('ouvrir')(chemin));
+    let fichier;
+    if (fichiers) {
+      for (const [chemin, contenu] of Object.entries(fichiers)) {
+        py.FS.mkdirTree('/jeux/' + chemin.split('/').slice(0, -1).join('/'));
+        py.FS.writeFile('/jeux/' + chemin, contenu);
+      }
+      fichier = '/jeux/' + principal;
+    } else {
+      dire('etat', 'Traduction des blocs…');
+      const chemin = '/' + nom.replace(/\//g, '_');
+      py.FS.writeFile(chemin, projet);
+      const resultat = py.globals.get('traduire_projet')(chemin).toJs();
+      fichier = resultat[0];
+      dire('python', resultat[1]);
+    }
     const zip = () => dire('zip', py.globals.get('pour_le_pi')().toJs());
     if (exporter) return zip();
+    py.setInterruptBuffer(chien);
     const image = py.globals.get('image');
-    image();
+    surveiller(() => { py.globals.get('ouvrir')(fichier); image(); });
     const [largeur, hauteur, ips] = py.runPython('[jeu.largeur, jeu.hauteur, jeu.images_par_seconde]').toJs();
     const ajuster = () => {
       const k = Math.min(innerWidth / largeur, innerHeight / hauteur);
@@ -103,17 +143,17 @@ const jouer = async ({nom, projet, exporter}) => {
       if (t >= prochain - 1) {
         prochain = Math.max(prochain + 1000 / ips, t - 100);
         try {
-          if (!image()) return dire('fini');
+          if (!surveiller(image)) return dire('fini');
           window.images++;
         } catch (e) {
-          return dire('erreur', message(e));
+          return erreur(e);
         }
       }
       requestAnimationFrame(boucle);
     };
     requestAnimationFrame(boucle);
   } catch (e) {
-    dire('erreur', message(e));
+    erreur(e);
   }
 };
 

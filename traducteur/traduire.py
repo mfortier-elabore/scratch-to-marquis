@@ -115,6 +115,7 @@ ERREURS_PYTHON = [
     (r"invalid syntax\. Maybe you meant '==' or ':=' instead of '='\?", "pour comparer, écris « == »"),
     (r"invalid syntax\. Perhaps you forgot a comma\?", "il manque peut-être une virgule"),
     (r"unexpected EOF.*|.*was never closed", "le code s'arrête trop tôt"),
+    (r"'(\w+)' outside.*(function|loop).*", r"« \1 » n'a pas sa place ici"),
     (r"invalid syntax", "Python ne comprend pas cette ligne"),
     (r"cannot assign to (.*?) here.*|cannot assign to (.*)", "on ne peut pas donner une valeur à ceci"),
     (r"invalid decimal literal", "un nom ne commence pas par un chiffre"),
@@ -139,11 +140,37 @@ def cede(arbre):
                if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)))
 
 
+def conseils(arbre, prend_du_temps=lambda nom: None):
+    """Les oublis de `yield`, que Python laisse passer sans rien dire : (ligne, message)."""
+    attendus = {id(n.value) for n in ast.walk(arbre) if isinstance(n, ast.YieldFrom)}
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.While) and isinstance(n.test, ast.Constant) and n.test.value and not any(
+                isinstance(x, (ast.Break, ast.Return, ast.Raise, ast.Yield, ast.YieldFrom)) for x in ast.walk(n)):
+            yield n.lineno, "cette boucle ne finit jamais, mets un « yield » dedans pour passer à l'image suivante"
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "attendre":
+            yield n.lineno, "écris « yield attendre(…) »"
+        if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and isinstance(n.func.value, ast.Name) and n.func.value.id in ("self", "jeu")):
+            continue
+        nom, qui = n.func.attr, n.func.value.id
+        attend = prend_du_temps(nom) if qui == "self" else None
+        connu = attend is not None
+        if not connu:
+            attend = inspect.isgeneratorfunction(getattr(marquis.Sprite if qui == "self" else marquis.Jeu, nom, None))
+        if attend and id(n) not in attendus:
+            yield n.lineno, "%s.%s prend du temps, écris « yield from %s.%s(…) »" % (qui, nom, qui, nom)
+        elif connu and not attend and id(n) in attendus:
+            yield n.lineno, "%s.%s est instantané, enlève « yield from »" % (qui, nom)
+
+
 class Projet:
-    def __init__(self, chemin):
+    def __init__(self, chemin, analyse=False):
+        """analyse : pour l'éditeur de code, qui veut tout voir, même un projet
+        en chantier ou un bloc personnalisé que personne n'appelle."""
+        self.analyse = analyse
         self.zip = zipfile.ZipFile(chemin)
         self.json = json.loads(self.zip.read("project.json").decode("utf-8"))
-        self.nom = os.path.splitext(os.path.basename(chemin))[0]
+        self.nom = os.path.splitext(os.path.basename(getattr(chemin, "name", chemin)))[0]
         self.problemes = []
         self.medias = {"images": set(), "sons": set()}  # fichiers déjà nommés
         self._reglages()
@@ -208,7 +235,7 @@ class Projet:
         lignes += self._afficheurs()
         lignes += ["", "", 'if __name__ == "__main__":',
                    "    jeu.lancer([%s], __file__)" % ", ".join(c.classe for c in self.cibles)]
-        if self.problemes:
+        if self.problemes and not self.analyse:
             python = all(" : Python" in p for p in self.problemes)
             raise ErreurTraduction(("À corriger dans un bloc Python :\n" if python else "Je ne sais pas encore traduire :\n") + "\n".join(
                 "  - " + p for p in dict.fromkeys(self.problemes)))
@@ -932,21 +959,15 @@ class Cible:
                 for scratch, nom in self.params.items():
                     if nom == n.id:
                         self.change |= self.projet.degrader((id(self), self.proc, scratch), "inconnu")
-        attendus = {id(n.value) for n in ast.walk(arbre) if isinstance(n, ast.YieldFrom)}
-        for n in ast.walk(arbre):
-            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                    and isinstance(n.func.value, ast.Name) and n.func.value.id in ("self", "jeu")):
-                continue
-            nom, qui = n.func.attr, n.func.value.id
-            attend = inspect.isgeneratorfunction(getattr(marquis.Sprite if qui == "self" else marquis.Jeu, nom, None))
-            code = next((c for c, p in self.procedures.items() if p["nom"] == nom), None) if qui == "self" else None
-            if code:
-                p = self.procedures[code]
-                attend = self._variante(code, p, p["rapide"])["attend"]
-            if attend and id(n) not in attendus:
-                self.probleme("Python, ligne %d : %s.%s prend du temps, écris « yield from %s.%s(…) »" % (n.lineno, qui, nom, qui, nom))
-            elif code and not attend and id(n) in attendus:
-                self.probleme("Python, ligne %d : %s.%s est instantané, enlève « yield from »" % (n.lineno, qui, nom))
+        for ligne, message in conseils(arbre, self._prend_du_temps):
+            self.probleme("Python, ligne %d : %s" % (ligne, message))
+
+    def _prend_du_temps(self, nom):
+        """`self.nom(…)` contient-il des `yield` ? None pour ce qui n'est pas un bloc personnalisé."""
+        for code, p in self.procedures.items():
+            if p["nom"] == nom:
+                return self._variante(code, p, p["rapide"])["attend"]
+        return None
 
     def _python(self, b):
         code, arbre = self._lire_python(b)
@@ -954,15 +975,6 @@ class Cible:
             return []
         if cede(arbre):
             self.cede = True
-        else:
-            for n in ast.walk(arbre):
-                if isinstance(n, ast.While) and isinstance(n.test, ast.Constant) and n.test.value and not any(
-                        isinstance(x, (ast.Break, ast.Return, ast.Raise)) for x in ast.walk(n)):
-                    self.probleme("Python, ligne %d : cette boucle ne finit jamais, mets un « yield » dedans "
-                                  "pour passer à l'image suivante" % n.lineno)
-        for n in ast.walk(arbre):
-            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "attendre":
-                self.probleme("Python, ligne %d : écris « yield attendre(…) »" % n.lineno)
         # Une chaîne sur plusieurs lignes ne doit pas être décalée : ses lignes
         # restent collées à la première.
         suite = set()
@@ -1040,6 +1052,9 @@ class Cible:
                 continue
             corps = self._methode(b["next"])
             scripts.append([tete[0], "def %s(self):" % identifiant(tete[1], pris)] + ["    " + l for l in corps or ["pass"]])
+        if self.projet.analyse:
+            for code, p in self.procedures.items():
+                self._variante(code, p, p["rapide"])
         sorties, faites = [], set()
         while set(self.variantes) - faites:  # un bloc peut en réclamer un autre
             for (code, rapide), v in list(self.variantes.items()):

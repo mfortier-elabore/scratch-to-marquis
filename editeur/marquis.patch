@@ -1,13 +1,14 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 0000000..d61241b
+index 0000000..a1cc310
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,150 @@
 +// Marquis : joue le projet en pygame, ou l'exporte pour le RetroPie.
 +import React from 'react';
 +import PropTypes from 'prop-types';
 +import Button from '../button/button.jsx';
++import {utilisePython} from '../../lib/marquis-python';
 +import styles from '../menu-bar/menu-bar.css';
 +
 +const PAGE = '../web/jeu.html';
@@ -115,18 +116,37 @@ index 0000000..d61241b
 +    fond.showModal();
 +};
 +
-+const MarquisBoutons = ({vm, titre}) => (
-+    <div style={{display: 'flex', gap: '8px'}}>
-+        <Button
-+            className={styles.feedbackButton}
-+            onClick={() => ouvrir(vm, titre, 'jouer')} // eslint-disable-line react/jsx-no-bind
-+        >{'Jouer en pygame'}</Button>
-+        <Button
-+            className={styles.feedbackButton}
-+            onClick={() => ouvrir(vm, titre, 'pi')} // eslint-disable-line react/jsx-no-bind
-+        >{'RetroPie'}</Button>
-+    </div>
-+);
++class MarquisBoutons extends React.Component {
++    constructor (props) {
++        super(props);
++        this.jouer = () => ouvrir(this.props.vm, this.props.titre, 'jouer');
++        this.exporter = () => ouvrir(this.props.vm, this.props.titre, 'pi');
++    }
++    componentDidMount () {
++        // Le moteur de Scratch ne sait pas rouler du Python : dès qu'il y en a,
++        // le drapeau vert joue le projet en pygame.
++        const vm = this.props.vm;
++        this.drapeau = vm.greenFlag;
++        vm.greenFlag = () => (utilisePython(vm) ? this.jouer() : this.drapeau.call(vm));
++    }
++    componentWillUnmount () {
++        this.props.vm.greenFlag = this.drapeau;
++    }
++    render () {
++        return (
++            <div style={{display: 'flex', gap: '8px'}}>
++                <Button
++                    className={styles.feedbackButton}
++                    onClick={this.jouer}
++                >{'Jouer en pygame'}</Button>
++                <Button
++                    className={styles.feedbackButton}
++                    onClick={this.exporter}
++                >{'RetroPie'}</Button>
++            </div>
++        );
++    }
++}
 +
 +MarquisBoutons.propTypes = {
 +    titre: PropTypes.string,
@@ -191,6 +211,26 @@ index 46652e1..b7843d1 100644
                      </div>
                  </div>
  
+diff --git a/src/containers/blocks.jsx b/src/containers/blocks.jsx
+index 51f7f29..cf53988 100644
+--- a/src/containers/blocks.jsx
++++ b/src/containers/blocks.jsx
+@@ -6,6 +6,7 @@ import PropTypes from 'prop-types';
+ import React from 'react';
+ import {intlShape, injectIntl, defineMessages} from 'react-intl';
+ import VMScratchBlocks from '../lib/blocks';
++import {installerPython} from '../lib/marquis-python';
+ import VM from 'scratch-vm';
+ 
+ import log from '../lib/log.js';
+@@ -86,6 +87,7 @@ class Blocks extends React.Component {
+     constructor (props) {
+         super(props);
+         this.ScratchBlocks = VMScratchBlocks(props.vm, false);
++        installerPython(this.ScratchBlocks, props.vm);
+ 
+         window.ScratchBlocks = this.ScratchBlocks;
+         AddonHooks.blockly = this.ScratchBlocks;
 diff --git a/src/containers/tw-security-manager.jsx b/src/containers/tw-security-manager.jsx
 index 93efeb8..9bc12f6 100644
 --- a/src/containers/tw-security-manager.jsx
@@ -222,6 +262,138 @@ index 5e0b017..f00da70 100644
 -    APP_NAME: 'TurboWarp'
 +    APP_NAME: 'Marquis'
  };
+diff --git a/src/lib/marquis-python.js b/src/lib/marquis-python.js
+new file mode 100644
+index 0000000..a814e49
+--- /dev/null
++++ b/src/lib/marquis-python.js
+@@ -0,0 +1,126 @@
++// Les blocs Python de Marquis : leur titre dans l'éditeur, et la fenêtre de
++// code qui s'ouvre quand on clique sur leur texte ou deux fois sur le bloc.
++const BLOCS = ['marquis_python', 'marquis_pythonValeur', 'marquis_pythonTest'];
++const LONGUEUR = 32;
++
++const utilisePython = vm => vm.runtime.targets.some(cible =>
++    Object.values(cible.blocks._blocks).some(b => BLOCS.includes(b.opcode)));
++
++// Le bloc Python dont ce champ contient le code, ou null.
++const blocDe = champ => {
++    const texte = champ.sourceBlock_;
++    const bloc = texte && texte.isShadow() && texte.getParent();
++    return bloc && BLOCS.includes(bloc.type) ? bloc : null;
++};
++
++// La première ligne; un commentaire sert de titre.
++const titre = code => {
++    const lignes = code.split('\n').map(l => l.trim())
++        .filter(Boolean);
++    let premiere = lignes[0] || '# écris ton code';
++    if (premiere.length > LONGUEUR) premiere = `${premiere.slice(0, LONGUEUR - 1)}…`;
++    else if (lignes.length > 1) premiere += ' …';
++    return premiere.replace(/^#\s*(?=\S)/, '');
++};
++
++// Une seule fenêtre, gardée d'une fois à l'autre : son Python met quelques secondes à démarrer.
++let fenetre = null;
++const creerFenetre = () => {
++    const boite = document.createElement('dialog');
++    boite.style.cssText = 'padding:0;border:0;border-radius:12px;width:min(96vw, 1200px);height:min(92vh, 860px);overflow:hidden';
++    const cadre = document.createElement('iframe');
++    cadre.style.cssText = 'display:block;width:100%;height:100%;border:0';
++    cadre.title = 'Code Python du bloc';
++    boite.append(cadre);
++    document.body.append(boite);
++    const f = {boite, cadre, demande: null, finir: null};
++    f.charge = new Promise(oui => {
++        addEventListener('message', e => {
++            if (e.source !== cadre.contentWindow || e.origin !== location.origin) return;
++            const {quoi, valeur} = e.data;
++            if (quoi === 'charge') oui();
++            if (quoi === 'termine' || quoi === 'annule') {
++                const finir = f.finir;
++                f.finir = null;
++                boite.close();
++                // Ctrl+Z doit revenir aux blocs.
++                setTimeout(() => {
++                    document.body.tabIndex = -1;
++                    document.body.focus({preventScroll: true});
++                });
++                if (finir && quoi === 'termine') finir(valeur);
++            }
++        });
++    });
++    // Échap ferme les suggestions de l'éditeur, pas la fenêtre.
++    boite.addEventListener('cancel', e => e.preventDefault());
++    boite.addEventListener('keydown', e => e.stopPropagation());
++    cadre.src = '../web/python/bloc.html';
++    return f;
++};
++
++const ouvrir = async (vm, bloc) => {
++    fenetre = fenetre || creerFenetre();
++    if (fenetre.finir) return;
++    const champ = bloc.getInput('CODE').connection.targetBlock()
++        .getField('TEXT');
++    if (!champ) return; // un autre bloc est déposé dedans
++    fenetre.finir = code => champ.setValue(code);
++    const cible = vm.editingTarget;
++    fenetre.boite.showModal();
++    const demande = {
++        quoi: 'ouvrir',
++        genre: bloc.type.replace('marquis_', ''),
++        code: champ.getValue(),
++        bloc: bloc.id,
++        sprite: cible.getName(),
++        projet: vm.toJSON(undefined, {allowOptimization: false}) // garde les noms des blocs
++    };
++    await fenetre.charge;
++    fenetre.cadre.contentWindow.postMessage(demande, location.origin);
++    fenetre.cadre.focus();
++};
++
++const installerPython = (ScratchBlocks, vm) => {
++    const Champ = ScratchBlocks.FieldTextInput.prototype;
++    if (Champ.marquis) return;
++    Champ.marquis = true;
++
++    const montrer = Champ.showEditor_;
++    Champ.showEditor_ = function (...args) {
++        const bloc = blocDe(this);
++        if (!bloc) return montrer.apply(this, args);
++        ouvrir(vm, bloc);
++    };
++    const afficher = Champ.getDisplayText_;
++    Champ.getDisplayText_ = function () {
++        // Pendant le chargement, le champ n'est pas encore accroché à son bloc.
++        if (!blocDe(this)) return afficher.call(this);
++        return titre(this.getText()).replace(/\s/g, ScratchBlocks.Field.NBSP);
++    };
++    // Une fois accroché, il montre son titre.
++    const accrocher = ScratchBlocks.BlockSvg.prototype.setParent;
++    ScratchBlocks.BlockSvg.prototype.setParent = function (parent) {
++        accrocher.call(this, parent);
++        if (parent && BLOCS.includes(parent.type) && this.isShadow() && this.getField('TEXT')) {
++            this.getField('TEXT').forceRerender();
++        }
++    };
++
++    let dernier = null;
++    let instant = 0;
++    const Geste = ScratchBlocks.Gesture.prototype;
++    const cliquer = Geste.doBlockClick_;
++    Geste.doBlockClick_ = function () {
++        const bloc = this.startBlock_;
++        if (!this.flyout_ && bloc && BLOCS.includes(bloc.type)) {
++            const deuxieme = dernier === bloc.id && Date.now() - instant < 500;
++            dernier = deuxieme ? null : bloc.id;
++            instant = Date.now();
++            if (deuxieme) return ouvrir(vm, bloc);
++        }
++        return cliquer.call(this);
++    };
++};
++
++export {installerPython, utilisePython};
 diff --git a/src/lib/marquis.js b/src/lib/marquis.js
 new file mode 100644
 index 0000000..0199df0

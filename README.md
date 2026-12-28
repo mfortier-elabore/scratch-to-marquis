@@ -54,6 +54,16 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
+## Du Python dans les blocs
+
+Trois blocs Marquis contiennent du Python : **Python** (à empiler), **valeur Python** (rond) et **Python ?** (à six côtés). Un double-clic sur le bloc, ou un clic sur son texte, ouvre la fenêtre de code : couleurs, auto-complétion, erreurs soulignées et liste de ce qui est disponible à cet endroit.
+
+- `self` est le sprite, `jeu` contient les variables pour tous. Le code d'un script partage ses noms d'un bloc à l'autre.
+- Dans « Mes blocs », les paramètres sont des noms ordinaires : un bloc personnalisé peut donc être tout en Python.
+- `yield` laisse passer une image. Une boucle qui bouge quelque chose en a besoin.
+- Un commentaire à la première ligne devient le titre du bloc.
+- Le Python roule seulement en pygame. Dès qu'un projet en contient, le drapeau vert de l'éditeur le joue en pygame.
+
 ## Jouer à la manette un projet fait pour le clavier
 
 Rien à changer : la traduction associe les touches du projet aux manettes. Les flèches vont aux directions, les autres touches aux boutons A, B, X, Y, Start et Select, de la plus utilisée à la moins utilisée. Si un sprite obéit aux flèches et un autre à W, A, S, D, chacun a sa manette. Sinon, toutes les manettes jouent pour le même joueur.
@@ -90,6 +100,7 @@ Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, 
 - `tester.py` prépare `.venv`, traduit et joue. `tester.bat` le lance sous Windows.
 - `traducteur/traduire.py` lit le `.sb3` et écrit le Python.
 - `moteur/marquis.py` est copié avec chaque jeu. Il dépend seulement de pygame, pas de numpy.
+- `web/` : la page du site. `analyse.py` aide à écrire du Python; la fenêtre de code vient de `outils/editeur-python` (`npm install`, puis `npm run build`).
 - `exemples/*/fabriquer_*.py` recrée les projets d'exemple, avec le petit langage de blocs de `exemples/blocs.py`.
 
 ## Tests

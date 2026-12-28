@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloc Python</title>
+<link rel="stylesheet" href="construit/bloc.css">
+<link rel="stylesheet" href="commun.css">
+<style>
+  body { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 300px; }
+  header, footer { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; padding: 10px 14px; }
+  header div { flex: 1; min-width: 0; }
+  header p { margin: 0; color: var(--doux); font-size: 14px; }
+  #code { border-block: 1px solid var(--trait); }
+  #panneau { border: 1px solid var(--trait); border-width: 1px 0 1px 1px; }
+  footer { min-height: 48px; }
+  #erreur { border-color: transparent; background: none; text-align: left; white-space: normal; padding: 4px 8px; }
+  #erreur.grave { color: var(--grave); font-weight: 600; }
+  #etat { color: var(--doux); }
+  @media (max-width: 700px) { body { grid-template-columns: minmax(0, 1fr); } #panneau { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div><strong id="titre"></strong><p id="explique"></p></div>
+  <button id="annuler">Annuler</button>
+  <button id="termine" class="principal" title="Ctrl+S">Terminé</button>
+</header>
+<div id="code"></div>
+<aside id="panneau" class="panneau" aria-label="Disponible ici"></aside>
+<footer>
+  <button id="erreur" hidden></button>
+  <span id="etat" role="status">L'aide se charge…</span>
+</footer>
+<script type="module" src="construit/bloc.js"></script>
+</body>
+</html>

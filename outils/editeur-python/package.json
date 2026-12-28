@@ -1,0 +1,7 @@
+{
+  "name": "editeur-python-marquis",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node construire.mjs"},
+  "dependencies": {"esbuild": "0.28.2", "fflate": "0.8.2", "monaco-editor": "0.58.0"}
+}

@@ -1,0 +1,21 @@
+:root { --fond: #f6f3ee; --carte: #fff; --encre: #2a2130; --doux: #6b6072; --trait: #ddd5cc; --prune: #7a3b69; --grave: #b3261e; --rouge: #fde8e6; }
+@media (prefers-color-scheme: dark) {
+  :root { --fond: #28222d; --carte: #1c1820; --encre: #f1ebf2; --doux: #b5a9ba; --trait: #443b4a; --prune: #c583b2; --grave: #ffb4ab; --rouge: #4a2325; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--fond); color: var(--encre); font: 15px/1.45 system-ui, sans-serif; overflow: hidden; }
+button, .bouton { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--trait); background: var(--carte); color: var(--encre); cursor: pointer; white-space: nowrap; }
+button:hover, .bouton:hover { border-color: var(--encre); }
+button:disabled { opacity: .45; cursor: default; }
+button.principal { background: var(--prune); border-color: var(--prune); color: var(--fond); font-weight: 600; }
+button:focus-visible, .bouton:focus-within, summary:focus-visible { outline: 3px solid var(--prune); outline-offset: 1px; }
+.panneau { overflow: auto; padding: 8px; }
+.panneau details { border-bottom: 1px solid var(--trait); padding: 4px 0; }
+.panneau summary { cursor: pointer; font-weight: 600; padding: 4px; }
+.panneau .choix { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 4px 8px; border-radius: 6px; white-space: normal; }
+.panneau .choix:hover { background: var(--carte); }
+.panneau code { font: 13px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.panneau .choix span { display: block; color: var(--doux); font-size: 13px; }
+.ligne-en-erreur { background: var(--rouge); }
