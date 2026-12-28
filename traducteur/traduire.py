@@ -69,6 +69,15 @@ def identifiant(nom, pris):
     return n
 
 
+def nom_de_fichier(nom, pris=()):
+    """Sans accent ni majuscule : une clé USB relue par le Pi peut les abîmer."""
+    n = re.sub(r"\W+", "_", unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()).strip("_") or "sans_nom"
+    base, i = n, 2
+    while n in pris:
+        n, i = "%s_%d" % (base, i), i + 1
+    return n
+
+
 def nom_de_classe(nom, pris):
     mots = re.split(r"\W+", unicodedata.normalize("NFKC", nom))
     return identifiant("".join(m[:1].upper() + m[1:] for m in mots) or "Sprite", pris)
@@ -94,6 +103,7 @@ class Projet:
         self.json = json.loads(self.zip.read("project.json").decode("utf-8"))
         self.nom = os.path.splitext(os.path.basename(chemin))[0]
         self.problemes = []
+        self.medias = {"images": set(), "sons": set()}  # fichiers déjà nommés
         self._reglages()
         self._nommer()
 
@@ -210,7 +220,7 @@ class Projet:
 
     def exporter(self, sortie):
         code = self.python()  # d'abord : rien n'est écrit si la traduction échoue
-        nom = identifiant(self.nom.lower(), set())
+        nom = nom_de_fichier(self.nom, {"marquis"})
         dossier = os.path.join(sortie, nom)
         for sous in ("images", "sons"):
             os.makedirs(os.path.join(dossier, sous), exist_ok=True)
@@ -900,13 +910,10 @@ class Cible:
     # --- images et sons
     def _nommer_medias(self):
         for genre, medias in (("images", self.json["costumes"]), ("sons", self.json["sounds"])):
-            pris = set()
+            pris = self.projet.medias[genre]
             for x in medias:
                 ext = "svg.png" if x["dataFormat"] == "svg" else "png" if genre == "images" else "wav" if x["dataFormat"] == "mp3" else x["dataFormat"]
-                base = identifiant(self.classe + "_" + x["name"], set()).lower()
-                n, i = base, 2
-                while n in pris:
-                    n, i = "%s_%d" % (base, i), i + 1
+                n = nom_de_fichier(self.classe + "_" + x["name"], pris)
                 pris.add(n)
                 self.fichiers[id(x)] = "%s/%s.%s" % (genre, n, ext)
 

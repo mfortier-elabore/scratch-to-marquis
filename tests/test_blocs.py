@@ -49,6 +49,25 @@ class CommeTurboWarp(unittest.TestCase):
                     ast.parse(f.read(), feature_version=(3, 7))
 
 
+class NomsDeFichiers(unittest.TestCase):
+    def test_sans_accent_ni_doublon(self):
+        """« Été » et « ete » ne se marchent pas dessus, même sous Windows."""
+        with tempfile.TemporaryDirectory() as d:
+            pygame.init()
+            p = Projet()
+            carre = rectangle(4, 4, (0, 0, 0))
+            p.cible("Stage", [p.costume("arrière-plan", carre)])
+            for nom in ("Été", "ete", "夏"):
+                p.cible(nom, [p.costume("à", carre), p.costume("A", carre)])
+            chemin = os.path.join(d, "Drôle de jeu.sb3")
+            p.enregistrer(chemin, 480, 360, 30, extensions=[], options=None)
+            fichier = traduire.Projet(chemin).exporter(d)
+            self.assertEqual(os.path.basename(fichier), "drole_de_jeu.py")
+            images = os.listdir(os.path.join(os.path.dirname(fichier), "images"))
+            self.assertEqual(len(images), 7)
+            self.assertTrue(all(n.isascii() for n in images))
+
+
 def menu_son(nom): return Menu("sound_sounds_menu", {"SOUND_MENU": nom})
 def jouer_son(nom): return B("sound_play", SOUND_MENU=menu_son(nom))
 
