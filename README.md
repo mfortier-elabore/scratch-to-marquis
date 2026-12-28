@@ -6,6 +6,8 @@ Programmer un jeu en blocs dans TurboWarp, puis le jouer en pygame sur un PC ou 
 
 ## Essayer
 
+En ligne, même sur un Chromebook : <https://mfortier-elabore.github.io/scratch-to-marquis/>. La page est `index.html`, servie par GitHub Pages depuis la racine de `main`. Python et pygame y tournent dans le navigateur (`web/`).
+
 Sous Windows, il faut seulement [Python](https://www.python.org/downloads/) :
 
 - Double-cliquer sur `tester.bat` joue le Pong d'exemple.

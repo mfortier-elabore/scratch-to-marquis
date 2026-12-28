@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Jeu</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: grid; place-items: center; }
+  canvas { outline: none; display: block; image-rendering: pixelated; }
+</style>
+<canvas id="canvas" tabindex="0"></canvas>
+<script type="module">
+// Traduit un projet et le joue, dans une page à part : chaque partie repart
+// d'un Python neuf. index.html envoie le projet et reçoit la suite.
+import {loadPyodide} from './pyodide/pyodide.mjs';
+
+const dire = (quoi, valeur) => parent.postMessage({quoi, valeur}, location.origin);
+const canvas = document.getElementById('canvas');
+const octets = async url => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+};
+
+const DEPART = `
+import importlib.util, io, os, sys, zipfile
+sys.path.insert(0, "/ide/traducteur")
+import traduire, marquis
+
+def ouvrir(chemin):
+    global jeu, partie, dossier
+    fichier = traduire.Projet(chemin).exporter("/jeux")
+    dossier = os.path.dirname(fichier)
+    spec = importlib.util.spec_from_file_location("jeu_traduit", fichier)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    classes = [c for c in vars(module).values() if isinstance(c, type) and issubclass(c, marquis.Sprite)
+               and c not in (marquis.Sprite, marquis.Scene)]
+    jeu = module.jeu
+    partie = jeu.partie(classes, dossier)
+    with open(fichier, encoding="utf-8") as f:
+        return f.read()
+
+def image():
+    return next(partie, "fini") != "fini"
+
+def pour_le_pi():
+    """Le contenu à copier dans roms/ports : nom.sh et le dossier du jeu."""
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
+        for d, sous, noms in os.walk("/jeux"):
+            sous[:] = [s for s in sous if s != "__pycache__"]
+            for n in noms:
+                chemin = os.path.join(d, n)
+                info = zipfile.ZipInfo(os.path.relpath(chemin, "/jeux"), (2026, 1, 1, 0, 0, 0))
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, (0o755 if n.endswith(".sh") else 0o644) << 16
+                with open(chemin, "rb") as f:
+                    z.writestr(info, f.read())
+    return tampon.getvalue()
+`;
+
+const message = e => {
+  const t = String(e.message || e).trim();
+  const i = t.lastIndexOf('ErreurTraduction: ');
+  return i >= 0 ? t.slice(i + 18) : t;
+};
+
+const jouer = async (nom, projet) => {
+  try {
+    dire('etat', 'Chargement de Python…');
+    const py = await loadPyodide({indexURL: './pyodide/'});
+    py.canvas.setCanvas2D(canvas);
+    await py.loadPackage('pygame-ce');
+    for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/lancer']) {
+      py.FS.mkdirTree('/ide/' + f.split('/')[0]);
+      py.FS.writeFile('/ide/' + f, await octets('../' + f));
+    }
+    dire('etat', 'Traduction des blocs…');
+    const chemin = '/' + nom.replace(/\//g, '_');
+    py.FS.writeFile(chemin, projet);
+    py.runPython(DEPART);
+    dire('python', py.globals.get('ouvrir')(chemin));
+    const image = py.globals.get('image');
+    image();
+    const [largeur, hauteur, ips] = py.runPython('[jeu.largeur, jeu.hauteur, jeu.images_par_seconde]').toJs();
+    const ajuster = () => {
+      const k = Math.min(innerWidth / largeur, innerHeight / hauteur);
+      canvas.style.setProperty('width', Math.floor(largeur * k) + 'px', 'important');
+      canvas.style.setProperty('height', Math.floor(hauteur * k) + 'px', 'important');
+    };
+    ajuster();
+    addEventListener('resize', ajuster);
+    canvas.focus();
+    window.py = py;
+    window.images = 0;
+    dire('pret');
+    addEventListener('message', e => {
+      if (e.origin !== location.origin || e.data.quoi !== 'pi') return;
+      dire('zip', py.globals.get('pour_le_pi')().toJs());
+    });
+    let prochain = performance.now();
+    const boucle = t => {
+      if (t >= prochain - 1) {
+        prochain = Math.max(prochain + 1000 / ips, t - 100);
+        try {
+          if (!image()) return dire('fini');
+          window.images++;
+        } catch (e) {
+          return dire('erreur', message(e));
+        }
+      }
+      requestAnimationFrame(boucle);
+    };
+    requestAnimationFrame(boucle);
+  } catch (e) {
+    dire('erreur', message(e));
+  }
+};
+
+addEventListener('message', e => {
+  if (e.origin === location.origin && e.data.quoi === 'jouer') jouer(e.data.nom, e.data.projet);
+});
+dire('charge');
+</script>
+</html>

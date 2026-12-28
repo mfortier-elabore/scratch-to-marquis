@@ -1,0 +1,1 @@
+Fichiers non modifiés de [Pyodide 314.0.8](https://github.com/pyodide/pyodide) (licence MPL-2.0) et de [pygame-ce 2.5.7](https://github.com/pygame-community/pygame-ce) (licence LGPL-2.1), publiés ici pour que la page n'ait besoin d'aucun autre site.

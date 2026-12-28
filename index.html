@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marquis : de Scratch à pygame</title>
+<style>
+  :root { --fond: #f6f3ee; --carte: #fff; --encre: #2a2130; --doux: #6b6072; --trait: #ddd5cc; --prune: #7a3b69; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond: #1c1820; --carte: #28222d; --encre: #f1ebf2; --doux: #b5a9ba; --trait: #443b4a; --prune: #c583b2; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--encre); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 1.8rem; }
+  p { margin: 4px 0; color: var(--doux); max-width: 65ch; }
+  .barre { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button, .ouvrir { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--trait);
+    background: var(--carte); color: var(--encre); cursor: pointer; }
+  .ouvrir { background: var(--prune); border-color: var(--prune); color: var(--fond); font-weight: 600; }
+  button:hover, .ouvrir:hover { border-color: var(--encre); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--trait); }
+  button:focus-visible, .ouvrir:focus-within { outline: 3px solid var(--prune); outline-offset: 2px; }
+  .ouvrir input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #scene { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3;
+    width: 100%; max-height: 75vh; }
+  #scene iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #scene:fullscreen { max-height: none; border-radius: 0; }
+  #etat { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; color: #fff;
+    text-align: center; white-space: pre-wrap; background: #000; overflow: auto; }
+  #etat[hidden] { display: none; }
+  .survol #scene { outline: 4px dashed var(--prune); outline-offset: 4px; }
+  pre { margin: 12px 0 0; padding: 16px; overflow: auto; max-height: 70vh; background: var(--carte);
+    border: 1px solid var(--trait); border-radius: 8px; font: 14px/1.5 ui-monospace, monospace; }
+  summary { cursor: pointer; font-weight: 600; }
+  a { color: var(--prune); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Marquis</h1>
+    <p>Ouvre un projet Scratch ou TurboWarp : il est traduit en Python et joué avec pygame, ici même. Ton fichier reste sur ton ordinateur.</p>
+  </header>
+  <div class="barre">
+    <label class="ouvrir">Ouvrir un projet .sb3<input type="file" id="fichier" accept=".sb3"></label>
+    <span>ou essayer</span>
+    <button data-exemple="exemples/canons/canons.sb3">Canons</button>
+    <button data-exemple="exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
+    <button data-exemple="exemples/pong/pong.sb3">Pong</button>
+  </div>
+  <div id="scene"><div id="etat" role="status">Choisis un jeu, ou dépose un fichier .sb3 ici.</div></div>
+  <div class="barre">
+    <button id="recommencer" disabled>Recommencer</button>
+    <button id="plein" disabled>Plein écran</button>
+    <button id="pi" disabled>Télécharger pour le RetroPie</button>
+  </div>
+  <p id="touches" hidden></p>
+  <details id="code" hidden>
+    <summary>Le jeu en Python</summary>
+    <pre id="python"></pre>
+  </details>
+  <p>Pour le RetroPie : décompresser le fichier téléchargé dans <code>roms/ports</code>, puis redémarrer EmulationStation. <a href="https://github.com/mfortier-elabore/scratch-to-marquis#readme">Mode d'emploi et code</a></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const TOUCHES = {
+  'canons.sb3': 'Joueur 1 : flèches gauche et droite pour viser, L à garder enfoncé puis relâcher pour tirer. Joueur 2 : A, D et F.',
+  'casse_briques.sb3': 'Flèches gauche et droite. Espace pour rejouer.',
+  'pong.sb3': 'Joueur 1 : flèches haut et bas. Joueur 2 : W et S.'
+};
+let projet = null, cadre = null;
+
+const etat = texte => { $('etat').textContent = texte || ''; $('etat').hidden = !texte; };
+const actifs = oui => { for (const id of ['recommencer', 'plein', 'pi']) $(id).disabled = !oui; };
+
+// Une page neuve pour chaque partie.
+const jouer = () => {
+  if (cadre) cadre.remove();
+  actifs(false);
+  etat('Chargement…');
+  $('code').hidden = true;
+  $('touches').hidden = !(projet.exemple && TOUCHES[projet.nom]);
+  $('touches').textContent = TOUCHES[projet.nom] || '';
+  cadre = document.createElement('iframe');
+  cadre.title = 'Jeu';
+  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.src = 'web/jeu.html';
+  $('scene').prepend(cadre);
+};
+
+const ouvrir = async fichier => {
+  if (!fichier) return;
+  if (!/\.sb3$/i.test(fichier.name)) {
+    if (cadre) cadre.remove();
+    actifs(false);
+    return etat('Ce fichier n\'est pas un projet .sb3.');
+  }
+  projet = {nom: fichier.name, octets: new Uint8Array(await fichier.arrayBuffer())};
+  jouer();
+};
+
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !cadre || e.source !== cadre.contentWindow) return;
+  const {quoi, valeur} = e.data;
+  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, projet: projet.octets}, location.origin);
+  if (quoi === 'etat') etat(valeur);
+  if (quoi === 'python') { $('python').textContent = valeur; $('code').hidden = false; }
+  if (quoi === 'pret') { etat(''); actifs(true); cadre.focus(); }
+  if (quoi === 'fini') etat('Partie terminée.');
+  if (quoi === 'erreur') { etat('Le jeu s\'est arrêté.\n\n' + valeur); $('recommencer').disabled = false; }
+  if (quoi === 'zip') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([valeur], {type: 'application/zip'}));
+    a.download = projet.nom.replace(/\.sb3$/i, '') + ' pour RetroPie.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+});
+
+$('fichier').addEventListener('change', e => { ouvrir(e.target.files[0]); e.target.value = ''; });
+for (const b of document.querySelectorAll('[data-exemple]')) {
+  b.addEventListener('click', async () => {
+    const r = await fetch(b.dataset.exemple);
+    projet = {nom: b.dataset.exemple.split('/').pop(), octets: new Uint8Array(await r.arrayBuffer()), exemple: true};
+    jouer();
+  });
+}
+$('recommencer').addEventListener('click', jouer);
+$('plein').addEventListener('click', () => $('scene').requestFullscreen().then(() => cadre.focus()));
+$('pi').addEventListener('click', () => cadre.contentWindow.postMessage({quoi: 'pi'}, location.origin));
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('survol'); });
+addEventListener('dragleave', () => document.body.classList.remove('survol'));
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('survol'); ouvrir(e.dataTransfer.files[0]); });
+</script>
+</body>
+</html>
