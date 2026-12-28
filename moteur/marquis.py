@@ -656,6 +656,8 @@ class Sprite:
         self._costume = d.get("costume", 1) - 1
         self._volume, self._effets_son = d.get("volume", 100), {"hauteur": 0, "gauche-droite": 0}
         self.glissable = d.get("glissable", False)
+        self.vx = self.vy = 0    # vitesse, en pixels par image
+        self._animation, self._debut_animation = None, 0
         self._effets = {}
         self._stylo = _Stylo()
         self._canaux, self._attendus, self._bulle = {}, [], None
@@ -802,6 +804,53 @@ class Sprite:
             self._image = None
         if self._visible:
             self.jeu.a_redessiner = True
+
+    # --- vitesse et gravité
+    def propulser(self, vitesse, direction):
+        """Donne une vitesse vers une direction (0 = haut, 90 = droite)."""
+        a = math.radians(90 - direction)
+        self.vx, self.vy = vitesse * math.cos(a), vitesse * math.sin(a)
+
+    def bouger(self):
+        """Avance de la vitesse (vx, vy). À faire une fois par image."""
+        self.aller_a(self._x + self.vx, self._y + self.vy)
+
+    def rebondir(self, cote, pourcent=100):
+        """Repart vers "haut", "bas", "gauche" ou "droite", en gardant une partie
+        de la vitesse."""
+        k = pourcent / 100
+        if cote in ("haut", "bas"):
+            self.vy = abs(self.vy) * (k if cote == "haut" else -k)
+        else:
+            self.vx = abs(self.vx) * (k if cote == "droite" else -k)
+
+    # --- animations
+    def _images(self, nom):
+        """Les costumes « marche1, marche2… » forment l'animation « marche »."""
+        suite = re.compile(re.escape(nom) + r"([ _-]?[0-9]+)?$")
+        return [i for i, c in enumerate(self.costumes) if suite.match(c.nom)]
+
+    def animer(self, nom, par_seconde):
+        """Met le costume du moment. À appeler à chaque image."""
+        if self._animation is None or self._animation[0] != nom:
+            self._animation, self._debut_animation = (nom, self._images(nom)), self.jeu._maintenant
+        images = self._animation[1]
+        if images:
+            n = math.floor((self.jeu._maintenant - self._debut_animation) * par_seconde + 1e-6)
+            n = images[max(0, n) % len(images)]
+            if n != self._costume:
+                self.costume = n + 1
+
+    def animer_une_fois(self, nom, par_seconde):
+        """Joue l'animation au complet. À appeler avec `yield from`."""
+        images, debut = self._images(nom), self.jeu._maintenant
+        while images and par_seconde > 0:
+            n = max(0, math.floor((self.jeu._maintenant - debut) * par_seconde + 1e-6))
+            if n >= len(images):
+                self._animation = None
+                break
+            self.costume = images[n] + 1
+            yield
 
     # --- apparence
     def montrer(self): self._montrer(True)
@@ -1310,18 +1359,57 @@ class Manette:
         return meilleur
 
 
-def _boutons_quitter(appareil):
-    """Select et Start, tels que configurés dans EmulationStation."""
+class Joueur:
+    """Un joueur : sa manette, ou des touches du clavier s'il n'en a pas."""
+
+    CLAVIERS = {
+        1: {"haut": "haut", "bas": "bas", "gauche": "gauche", "droite": "droite", "A": "l", "B": "k",
+            "X": "o", "Y": "i", "L": "u", "R": "p", "Start": "entrée", "Select": "backspace"},
+        2: {"haut": "w", "bas": "s", "gauche": "a", "droite": "d", "A": "f", "B": "g",
+            "X": "r", "Y": "t", "L": "q", "R": "e"},
+    }
+    STICK = {"gauche": (0, -1), "droite": (0, 1), "haut": (1, -1), "bas": (1, 1)}
+    CROIX = {"gauche": (0, -1), "droite": (0, 1), "haut": (1, 1), "bas": (1, -1)}
+
+    def __init__(self, jeu, numero):
+        self.jeu, self.clavier = jeu, self.CLAVIERS.get(numero, {})
+        self.appareil = jeu._appareils[numero - 1] if 0 < numero <= len(jeu._appareils) else None
+        self.boutons = jeu._boutons[numero - 1] if self.appareil else {}
+
+    def appuie(self, bouton):
+        """bouton : gauche, droite, haut, bas, A, B, X, Y, L, R, Start ou Select."""
+        if bouton in self.clavier and self.jeu.clavier(self.clavier[bouton]):
+            return True
+        a = self.appareil
+        if a is None:
+            return False
+        n = self.boutons.get(bouton)
+        if n is not None and n < a.get_numbuttons() and a.get_button(n):
+            return True
+        if bouton not in self.STICK:
+            return False
+        sens, valeur = self.CROIX[bouton]
+        if a.get_numhats() and a.get_hat(0)[sens] == valeur:
+            return True
+        axe, signe = self.STICK[bouton]
+        return axe < a.get_numaxes() and a.get_axis(axe) * signe > 0.4
+
+
+def _boutons(appareil):
+    """Le numéro de chaque bouton, tel que configuré dans EmulationStation."""
     import xml.etree.ElementTree as ET
     chemin = "/opt/retropie/configs/all/emulationstation/es_input.cfg"
+    boutons = {"A": 0, "B": 1, "X": 2, "Y": 3, "L": 4, "R": 5, "Select": 8, "Start": 9}
+    noms = {"a": "A", "b": "B", "x": "X", "y": "Y", "leftshoulder": "L", "rightshoulder": "R", "select": "Select",
+            "start": "Start", "up": "haut", "down": "bas", "left": "gauche", "right": "droite"}
     try:
         for c in ET.parse(chemin).getroot().iter("inputConfig"):
             if c.get("deviceName", "").split() == appareil.get_name().split():
-                b = {i.get("name"): int(i.get("id")) for i in c if i.get("type") == "button"}
-                return b["select"], b["start"]
-    except (OSError, ET.ParseError, KeyError, ValueError):
+                return {noms[i.get("name")]: int(i.get("id")) for i in c
+                        if i.get("type") == "button" and i.get("name") in noms}
+    except (OSError, ET.ParseError, ValueError):
         pass
-    return 8, 9
+    return boutons
 
 
 # --------------------------------------------------------------------------- jeu
@@ -1339,7 +1427,7 @@ class Jeu:
         self._fils, self._fil_actif, self._debut_fil = [], None, 0
         self._sons_joues = {}
         self._par_nom, self._clones, self._questions = {}, 0, []
-        self._appareils, self._quitter, self._touches = [], [], ()
+        self._appareils, self._boutons, self._quitter, self._touches = [], [], [], ()
         self._souris, self._clic, self._glisse = (0, 0), False, None
         self._debut_chrono = self._maintenant = 0
         self._depasses, self._arrete = set(), False
@@ -1363,6 +1451,8 @@ class Jeu:
             return any(self._touches)
         code = _code_touche(touche)
         return code is not None and bool(self._touches[code])
+
+    def joueur(self, numero): return Joueur(self, numero)
 
     def manette(self, numero):
         if numero == "toutes":
@@ -1462,6 +1552,8 @@ class Jeu:
         self._tout_arreter()
         self._arrete = False
         self.remettre_chrono()
+        for s in self.sprites:
+            s.vx, s.vy, s._animation = 0, 0, None
         self._demarrer("drapeau", None)
 
     def tout_arreter(self):
@@ -1670,7 +1762,8 @@ class Jeu:
         self._appareils = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
         for a in self._appareils:
             a.init()
-        self._quitter = [(a,) + _boutons_quitter(a) for a in self._appareils]
+        self._boutons = [_boutons(a) for a in self._appareils]
+        self._quitter = [(a, b.get("Select", 8), b.get("Start", 9)) for a, b in zip(self._appareils, self._boutons)]
 
     def _evenements(self):
         """Renvoie False quand il faut quitter."""

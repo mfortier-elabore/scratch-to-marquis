@@ -17,7 +17,7 @@ import unittest
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 import comparer
-from comparer import RACINE, differences, ouvrir, pygame, traduire
+from comparer import RACINE, differences, marquis, ouvrir, pygame, traduire
 sys.path.insert(0, os.path.join(RACINE, "exemples"))
 from blocs import *
 
@@ -42,12 +42,49 @@ class CommeTurboWarp(unittest.TestCase):
     def test_casse_briques(self):
         self.comparer(os.path.join(RACINE, "exemples", "casse-briques", "casse_briques.sb3"), "casse_briques")
 
+    def test_blocs_marquis(self):
+        self.comparer(os.path.join(ICI, "marquis.sb3"), "marquis")
+
+    def test_canons(self):
+        self.comparer(os.path.join(RACINE, "exemples", "canons", "canons.sb3"), "canons")
+
     def test_syntaxe_python_37(self):
         with tempfile.TemporaryDirectory() as d:
-            for projet in (os.path.join(ICI, "temoins.sb3"),
+            for projet in (os.path.join(ICI, "temoins.sb3"), os.path.join(ICI, "marquis.sb3"),
+                           os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
                            os.path.join(RACINE, "exemples", "casse-briques", "casse_briques.sb3")):
                 with open(traduire.Projet(projet).exporter(d), encoding="utf-8") as f:
                     ast.parse(f.read(), feature_version=(3, 7))
+
+
+class Manettes(unittest.TestCase):
+    class Appareil:
+        """Une manette pygame, sans l'appareil."""
+        def __init__(self, nom="Generic USB Joystick", boutons=(), axes=(0, 0), croix=()):
+            self.nom, self.enfonces, self.axes, self.croix = nom, boutons, axes, croix
+
+        def get_numbuttons(self): return 12
+        def get_button(self, n): return n in self.enfonces
+        def get_numaxes(self): return len(self.axes)
+        def get_axis(self, n): return self.axes[n]
+        def get_numhats(self): return len(self.croix)
+        def get_hat(self, n): return self.croix[n]
+
+    def appuis(self, numero=1, **etat):
+        jeu = marquis.Jeu("essai")
+        jeu.clavier = lambda touche: False
+        jeu._appareils = [self.Appareil(**etat)]
+        jeu._boutons = [{"A": 2, "B": 3, "X": 0, "Y": 1, "Start": 4, "Select": 5}]
+        return {b for b in ("gauche", "droite", "haut", "bas", "A", "B", "X", "Y", "L", "R", "Start", "Select")
+                if jeu.joueur(numero).appuie(b)}
+
+    def test_boutons_et_directions(self):
+        self.assertEqual(self.appuis(), set())
+        self.assertEqual(self.appuis(boutons=(2, 4)), {"A", "Start"})
+        self.assertEqual(self.appuis(axes=(-1, 1)), {"gauche", "bas"})
+        self.assertEqual(self.appuis(axes=(0.1, -0.1)), set())
+        self.assertEqual(self.appuis(axes=(), croix=((1, 1),)), {"droite", "haut"})
+        self.assertEqual(self.appuis(numero=2, boutons=(2,)), set())
 
 
 class NomsDeFichiers(unittest.TestCase):

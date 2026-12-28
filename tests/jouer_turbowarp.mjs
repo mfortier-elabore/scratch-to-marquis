@@ -13,6 +13,7 @@ import path from 'node:path';
 const charger = d => createRequire(d ? d + '/' : import.meta.url);
 const {chromium} = charger(process.env.PLAYWRIGHT)('playwright');
 const lecteur = path.join(path.dirname(charger(process.env.MODULES).resolve('@turbowarp/packager/package.json')), 'dist/scaffolding/scaffolding-min.js');
+const blocs = fs.readFileSync(new URL('../extension/marquis.js', import.meta.url), 'utf8');
 const [projet, scenario, sortie, dossier] = process.argv.slice(2);
 
 const nav = await chromium.launch({executablePath: process.env.CHROME, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']});
@@ -20,7 +21,7 @@ const page = await nav.newPage();
 page.on('pageerror', e => console.error('page :', e.message));
 await page.setContent('<div id="p"></div>');
 await page.addScriptTag({path: lecteur});
-const resultat = await page.evaluate(async ([b64, sc]) => {
+const resultat = await page.evaluate(async ([b64, sc, blocs]) => {
   const vraiHasard = Math.random;
   const s = new Scaffolding.Scaffolding();
   s.width = sc.largeur || 480; s.height = sc.hauteur || 360;
@@ -33,6 +34,12 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
   vm.extensionManager._loadedExtensions?.set?.('Gamepad', 'x');
   r._primitives.Gamepad_buttonDown = () => false;
   r._primitives.Gamepad_axisValue = () => 0;
+  // Les vrais blocs Marquis, sans passer par le chargeur d'extensions.
+  vm.extensionManager._loadedExtensions?.set?.('marquis', 'x');
+  const types = new Proxy({}, {get: (_, n) => n});
+  const Cast = {toNumber: v => Number(v) || 0, toString: String};
+  const inscrire = e => { for (const b of e.getInfo().blocks) if (b.opcode) r._primitives['marquis_' + b.opcode] = (a, util) => e[b.opcode](a, util); };
+  new Function('Scratch', blocs)({vm, Cast, BlockType: types, ArgumentType: types, extensions: {unsandboxed: true, register: inscrire}});
   await s.loadProject(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer);
   vm.setStageSize(s.width, s.height);
   vm.setFramerate(sc.cadence || 30);
@@ -51,7 +58,7 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
   // Temps simulé et hasard partagé avec comparer.py. Seul le hasard demandé
   // par les blocs compte, pas celui des identifiants internes.
   let t = 1e6, lectures = 0;
-  const horloge = () => (t += ++lectures < 200 ? 0.0001 : 5);
+  const horloge = () => (t += ++lectures < (sc.lectures || 200) ? 0.0001 : 5);
   Date.now = horloge;
   performance.now = horloge;
   let graine = 12345;
@@ -78,7 +85,7 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
     banque.stopAllSounds = (cible = '*') => { for (const id in joues) if (cible === '*' || joues[id].cible === cible) arreter(id); };
   }
   const duree = 1000 / (sc.cadence || 30) + 0.07;
-  const cles = {haut: 'ArrowUp', bas: 'ArrowDown', gauche: 'ArrowLeft', droite: 'ArrowRight', espace: ' ', 'entrée': 'Enter'};
+  const cles = {haut: 'ArrowUp', bas: 'ArrowDown', gauche: 'ArrowLeft', droite: 'ArrowRight', espace: ' ', 'entrée': 'Enter', backspace: 'Backspace'};
   const enfoncees = new Set();
   const images = [], photos = {};
   vm.greenFlag();
@@ -112,7 +119,7 @@ const resultat = await page.evaluate(async ([b64, sc]) => {
     }
   }
   return {images, photos};
-}, [fs.readFileSync(projet).toString('base64'), JSON.parse(fs.readFileSync(scenario, 'utf8'))]);
+}, [fs.readFileSync(projet).toString('base64'), JSON.parse(fs.readFileSync(scenario, 'utf8')), blocs]);
 await nav.close();
 if (dossier) for (const [i, p] of Object.entries(resultat.photos)) fs.writeFileSync(path.join(dossier, `turbowarp_${i}.png`), Buffer.from(p.split(',')[1], 'base64'));
 fs.writeFileSync(sortie, JSON.stringify({images: resultat.images}));

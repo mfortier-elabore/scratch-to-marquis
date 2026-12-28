@@ -270,6 +270,8 @@ VALEURS = {
     "sensing_coloristouchingcolor": ("self.touche_couleur({COLOR2!v}, la_mienne={COLOR!v})", "booleen"),
     "operator_round": ("arrondir({NUM})", "nombre"), "operator_length": ("len({STRING!t})", "nombre"),
     "operator_letter_of": ("lettre({LETTER}, {STRING!v})", "texte"),
+    "marquis_vitesseX": ("self.vx", "nombre"), "marquis_vitesseY": ("self.vy", "nombre"),
+    "marquis_appuie": ("jeu.joueur({J!n}).appuie({B!c})", "booleen"),
     "operator_contains": ("contient({STRING1!v}, {STRING2!v})", "booleen"),
 }
 ACTIONS = {
@@ -286,6 +288,9 @@ ACTIONS = {
     "pen_clear": "jeu.effacer_tout()", "pen_stamp": "self.tamponner()", "pen_penDown": "self.stylo_bas()",
     "pen_penUp": "self.stylo_haut()", "pen_setPenColorToColor": "self.couleur_stylo({COLOR!v})",
     "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
+    "marquis_mettreVitesse": "self.vx, self.vy = {X}, {Y}",
+    "marquis_propulser": "self.propulser({V}, {D})", "marquis_bouger": "self.bouger()",
+    "marquis_rebondir": "self.rebondir({COTE!c}, {P})", "marquis_animer": "self.animer({NOM!t}, {IPS})",
 }
 REGLAGES_SON = {"sound_setvolumeto", "sound_changevolumeby", "sound_seteffectto", "sound_changeeffectby"}
 # Ces actions prennent du temps : elles s'écrivent avec `yield`.
@@ -293,12 +298,14 @@ ATTENTES = {
     "control_wait": "yield attendre({DURATION})", "motion_glidesecstoxy": "yield from self.glisser({SECS}, {X}, {Y})",
     "looks_sayforsecs": "yield from self.dire_pendant({MESSAGE!v}, {SECS})",
     "looks_thinkforsecs": "yield from self.penser_pendant({MESSAGE!v}, {SECS})",
+    "marquis_animerUneFois": "yield from self.animer_une_fois({NOM!t}, {IPS})",
     "sensing_askandwait": "yield from self.demander({QUESTION!v})",
 }
 CHANGEMENTS = {
     "motion_changexby": ("self.x", "DX", "+"), "motion_changeyby": ("self.y", "DY", "+"),
     "motion_turnright": ("self.direction", "DEGREES", "+"), "motion_turnleft": ("self.direction", "DEGREES", "-"),
     "looks_changesizeby": ("self.taille", "CHANGE", "+"), "sound_changevolumeby": ("self.volume", "VOLUME", "+"),
+    "marquis_gravite": ("self.vy", "G", "-"),
     "pen_changePenSizeBy": ("self.taille_stylo", "SIZE", "+"),
 }
 EFFETS = {"COLOR": "couleur", "FISHEYE": "fisheye", "WHIRL": "tournoyer", "PIXELATE": "pixelisation",
@@ -456,6 +463,9 @@ class Cible:
     def remplir(self, modele, b):
         def remplacer(m):
             nom, genre = m.group(1), m.group(2)
+            if genre in ("c", "n"):  # le choix d'un menu : un texte ou un nombre
+                v = b["fields"][nom][0]
+                return litteral_texte(v) if genre == "c" else str(int(v))
             if genre == "t":
                 return self.txt(b, nom)
             return self.entree(b, nom, "").texte if genre == "v" else self.num(b, nom, 0)
@@ -630,6 +640,9 @@ class Cible:
         if op in CHANGEMENTS:
             nom, entree, signe = CHANGEMENTS[op]
             return [augmenter(nom, self.num(b, entree, MOINS if signe == "-" else 0), signe)]
+        if op == "marquis_ajouterVitesse":
+            v = [(n, self.num(b, e, 0)) for n, e in (("self.vx", "X"), ("self.vy", "Y"))]
+            return [augmenter(n, x) for n, x in v if x != "0"]
         if op in ("data_setvariableto", "data_changevariableby"):
             cle = self.variable(b["fields"]["VARIABLE"])
             nom = self.projet.variables[cle]

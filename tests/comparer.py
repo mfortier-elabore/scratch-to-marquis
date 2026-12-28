@@ -62,7 +62,7 @@ def jouer(projet, scenario, photos=None):
 
         def horloge():
             temps[1] += 1
-            temps[0] += 1e-7 if temps[1] < 200 else 0.005
+            temps[0] += 1e-7 if temps[1] < scenario.get("lectures", 200) else 0.005
             return temps[0]
 
         def hasard():

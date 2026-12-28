@@ -4,6 +4,7 @@ Sert seulement à fabriquer les exemples. Pour jouer ou modifier un exemple,
 ouvrir son .sb3 dans TurboWarp.
 """
 
+import base64
 import hashlib
 import io
 import json
@@ -19,6 +20,7 @@ import pygame
 
 SANS_LIMITES = {"maxClones": 1e9, "miscLimits": False, "fencing": False}
 MANETTE = "https://extensions.turbowarp.org/gamepad.js"
+MARQUIS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension", "marquis.js")
 
 
 # ---------------------------------------------------------------- images, sons
@@ -81,7 +83,7 @@ class Menu(B):
 BOOLEENS = {"operator_gt", "operator_lt", "operator_equals", "operator_and", "operator_or",
             "operator_not", "sensing_touchingobject", "sensing_keypressed",
             "Gamepad_buttonDown", "data_listcontainsitem", "sensing_touchingcolor",
-            "sensing_coloristouchingcolor", "sensing_mousedown", "operator_contains"}
+            "sensing_coloristouchingcolor", "sensing_mousedown", "operator_contains", "marquis_appuie"}
 
 
 class Cible:
@@ -155,7 +157,8 @@ class Projet:
         self.variables, self.messages = {}, {}
 
     def cible(self, nom, costumes, sons=(), variables=None, listes=(), **options):
-        """La scène d'abord, puis un sprite par appel, de l'arrière vers l'avant."""
+        """La scène d'abord, puis un sprite par appel, de l'arrière vers l'avant.
+        listes : des noms, ou {nom: contenu}."""
         self.variables.update({n: "var-" + n for n in variables or {}})
         c = Cible(self)
         self.cibles.append((nom, costumes, list(sons), variables or {}, listes, options, c))
@@ -189,7 +192,7 @@ class Projet:
         for i, (nom, costumes, sons, variables, listes, o, c) in enumerate(self.cibles):
             d = {"isStage": i == 0, "name": nom,
                  "variables": {self.variables[n]: [n, v] for n, v in variables.items()},
-                 "lists": {"liste-" + n: [n, []] for n in listes},
+                 "lists": {"liste-" + n: [n, list(listes[n]) if isinstance(listes, dict) else []] for n in listes},
                  "broadcasts": {} if i else {v: k for k, v in self.messages.items()},
                  "blocks": c.blocs, "comments": {}, "currentCostume": 0, "costumes": costumes,
                  "sounds": sons, "volume": 100, "layerOrder": i}
@@ -199,10 +202,14 @@ class Projet:
                 d.update(tempo=60, videoTransparency=50, videoState="on", textToSpeechLanguage=None)
             else:
                 d.update(visible=o.get("visible", True), x=o.get("x", 0), y=o.get("y", 0), size=o.get("size", 100),
-                         direction=90, draggable=False, rotationStyle=o.get("rotationStyle", "all around"))
+                         direction=o.get("direction", 90), draggable=False, rotationStyle=o.get("rotationStyle", "all around"))
             cibles.append(d)
+        urls = {"Gamepad": MANETTE} if "Gamepad" in extensions else {}
+        if "marquis" in extensions:  # les blocs voyagent avec le projet
+            with open(MARQUIS, "rb") as f:
+                urls["marquis"] = "data:application/javascript;base64," + base64.b64encode(f.read()).decode()
         projet = {"targets": cibles, "monitors": list(moniteurs), "extensions": list(extensions),
-                  "extensionURLs": {"Gamepad": MANETTE} if "Gamepad" in extensions else {},
+                  "extensionURLs": urls,
                   "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": ""}}
         with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("project.json", json.dumps(projet, ensure_ascii=False))
@@ -243,6 +250,20 @@ def jouer(nom): return B("sound_play", SOUND_MENU=Menu("sound_sounds_menu", {"SO
 def costume(v): return B("looks_switchcostumeto", COSTUME=v)
 def bouton(b, m): return B("Gamepad_buttonDown", b=Menu("Gamepad_menu_buttonMenu", {"buttonMenu": b}), i=Menu("Gamepad_menu_padMenu", {"padMenu": m}))
 def axe(a, m): return B("Gamepad_axisValue", b=Menu("Gamepad_menu_axisMenu", {"axisMenu": a}), i=Menu("Gamepad_menu_padMenu", {"padMenu": m}))
+
+
+# --- blocs Marquis
+def vitesse(x, y): return B("marquis_mettreVitesse", X=x, Y=y)
+def accelerer(x, y): return B("marquis_ajouterVitesse", X=x, Y=y)
+def propulser(v, d): return B("marquis_propulser", V=v, D=d)
+def gravite(g): return B("marquis_gravite", G=g)
+def bouger(): return B("marquis_bouger")
+def rebondir(cote, p=100): return B("marquis_rebondir", {"COTE": cote}, P=p)
+def animer(nom, ips): return B("marquis_animer", NOM=nom, IPS=ips)
+def animer_une_fois(nom, ips): return B("marquis_animerUneFois", NOM=nom, IPS=ips)
+def appuie(joueur, b): return B("marquis_appuie", {"J": str(joueur), "B": b})
+def vitesse_x(): return B("marquis_vitesseX")
+def vitesse_y(): return B("marquis_vitesseY")
 
 
 def definir(modele, *noms, rapide=False):
