@@ -181,9 +181,9 @@ class Projet:
         self.nom = os.path.splitext(os.path.basename(getattr(chemin, "name", chemin)))[0]
         self.problemes = []
         self.medias = {"images": set(), "sons": set()}  # fichiers déjà nommés
-        # Les listes qui servent de carte à la vue 3D.
+        # Les listes qui servent de carte à la vue 3D ou de niveau.
         self.cartes = {b["fields"]["LISTE"][0] for c in self.json["targets"] for b in c["blocks"].values()
-                       if isinstance(b, dict) and b["opcode"] == "marquis_3dMurs"}
+                       if isinstance(b, dict) and b["opcode"] in ("marquis_3dMurs", "marquis_poserDecor")}
         self._reglages()
         self._nommer()
 
@@ -442,6 +442,8 @@ VALEURS = {
     "marquis_noteDuPiano": ("jeu.piano.note", "nombre"), "marquis_forceDuPiano": ("jeu.piano.force", "nombre"),
     "marquis_pianoEnfonce": ("jeu.piano.enfoncee({N})", "booleen"), "marquis_pianoBranche": ("jeu.piano.branche", "booleen"),
     "marquis_3dDistance": ("jeu.vue3d.distance_du_mur(self)", "nombre"),
+    "marquis_auSol": ("jeu.decor.au_sol(self)", "booleen"), "marquis_estTombe": ("jeu.decor.est_tombe(self)", "booleen"),
+    "marquis_tuileA": ("jeu.decor.tuile_a({X}, {Y})", "texte"),
     "marquis_cameraX": ("jeu.camera.x", "nombre"), "marquis_cameraY": ("jeu.camera.y", "nombre"),
     "marquis_vitesseX": ("self.vx", "nombre"), "marquis_vitesseY": ("self.vy", "nombre"),
     "marquis_appuie": ("jeu.joueur({J!n}).appuie({B!c})", "booleen"),
@@ -464,6 +466,8 @@ ACTIONS = {
     "music_setInstrument": "self.instrument = {INSTRUMENT!m}", "music_setTempo": "jeu.tempo = {TEMPO}",
     "marquis_pianoJoue": "jeu.piano.jouer_avec(self)",
     "marquis_3dVoir": "jeu.vue3d.voir(self)", "marquis_3dArreter": "jeu.vue3d.arreter()",
+    "marquis_sauter": "jeu.decor.sauter(self, {V})", "marquis_tomber": "jeu.decor.tomber(self, {G})",
+    "marquis_enleverDecor": "jeu.decor.enlever()",
     "marquis_monde": "jeu.camera.monde({L}, {H})", "marquis_placerCamera": "jeu.camera.placer({X}, {Y})",
     "marquis_suivre": "jeu.camera.suivre(self)",
     "marquis_mettreVitesse": "self.vx, self.vy = {X}, {Y}",
@@ -938,13 +942,17 @@ class Cible:
             return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
         if op == "sound_playuntildone":
             return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
-        if op == "marquis_3dMurs":
+        if op in ("marquis_3dMurs", "marquis_poserDecor"):
             nom = b["fields"]["LISTE"][0]
             cle = self.cle("lists", nom, None)
             if cle is None:
-                self.probleme("« bâtir les murs » : la carte « %s » n'existe pas encore. Double-clique sur le bloc pour la dessiner" % nom)
+                bloc = "« bâtir les murs » : la carte" if op == "marquis_3dMurs" else "« poser le niveau » : le niveau"
+                self.probleme("%s « %s » n'existe pas encore. Double-clique sur le bloc pour le dessiner" % (bloc, nom))
                 return []
-            return ["jeu.vue3d.murs(%s, %s)" % (self.projet.variables[cle], self.num(b, "TAILLE", 0))]
+            return ["%s(%s, %s)" % ("jeu.vue3d.murs" if op == "marquis_3dMurs" else "jeu.decor.poser", self.projet.variables[cle], self.num(b, "TAILLE", 0))]
+        if op == "marquis_allerDecor":
+            cote = b["fields"]["COTE"][0].split()[-1]
+            return ["jeu.decor.aller(self, %s, %s)" % (self.num(b, "PAS", 0), litteral_texte(cote))]
         if op == "marquis_3dMarcher":
             cote = b["fields"]["COTE"][0].replace("'", " ").split()[-1]
             return ["jeu.vue3d.marcher(self, %s%s)" % (self.num(b, "PAS", 0), "" if cote == "avant" else ", " + litteral_texte(cote))]

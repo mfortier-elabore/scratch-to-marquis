@@ -56,19 +56,31 @@
   // ------------------------------------------------------------------ caméra
   // Le monde défile, l'arrière-plan, le stylo et les sprites fixés restent en
   // place. Rien n'est touché dans l'éditeur avant le premier bloc de caméra.
-  const camera = {x: 0, y: 0, monde: null, suivi: null, prete: false};
-  const FIXE = Symbol('marquis fixe');
+  const camera = {x: 0, y: 0, monde: null, milieu: [0, 0], suivi: null, prete: false};
+  const FIXE = Symbol('marquis fixe'), VOULU = Symbol('marquis voulu');
   const fixe = cible => cible.isStage || !!cible[FIXE];
   const remplacer = (objet, nom, faire) => {
     const avant = objet[nom];
     objet[nom] = function (...a) { return faire.call(this, (...b) => avant.apply(this, b), ...a); };
   };
-  // Fait croire à Scratch, le temps d'un calcul, que la scène a la taille du monde.
+  // Fait croire à Scratch, le temps d'un calcul, que la scène a la taille du
+  // monde. Scratch la veut centrée sur (0, 0) : si le monde ne l'est pas, on y
+  // pousse le sprite, puis on le ramène.
+  let pousse = null;
   const dansLeMonde = (cible, calcul, vue) => {
-    const r = runtime.renderer, m = cible && fixe(cible) ? null : camera.monde;
+    const r = runtime.renderer, m = cible && fixe(cible) ? null : camera.monde, [mx, my] = camera.milieu;
     if (!m && !vue) return calcul();
+    if (cible && (mx || my) && !pousse) {
+      const placer = (x, y) => {
+        cible.x += x; cible.y += y;
+        r.updateDrawablePosition(cible.drawableID, [cible.x, cible.y]);
+      };
+      placer(-mx, -my);
+      pousse = [mx, my];
+      try { return dansLeMonde(cible, calcul); } finally { pousse = null; placer(mx, my); }
+    }
     const garde = [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop];
-    const [l, h] = m || [garde[0], garde[1]], x = m ? 0 : camera.x, y = m ? 0 : camera.y;
+    const [l, h] = m || [garde[0], garde[1]], x = vue ? (m ? mx : camera.x) : 0, y = vue ? (m ? my : camera.y) : 0;
     [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop] = [l, h, x - l / 2, x + l / 2, y - h / 2, y + h / 2];
     try { return calcul(); } finally {
       [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop] = garde;
@@ -91,7 +103,8 @@
   const allerCamera = (x, y) => {
     if (camera.monde) {
       const [l, h] = [(camera.monde[0] - runtime.stageWidth) / 2, (camera.monde[1] - runtime.stageHeight) / 2];
-      x = Math.min(Math.max(x, -l), l); y = Math.min(Math.max(y, -h), h);
+      const [mx, my] = camera.milieu;
+      x = Math.min(Math.max(x, mx - l), mx + l); y = Math.min(Math.max(y, my - h), my + h);
     }
     x = Math.round(x); y = Math.round(y);
     if (x === camera.x && y === camera.y) return;
@@ -128,15 +141,25 @@
       return d;
     });
     const cibleDe = id => runtime.targets.find(c => c.drawableID === id);
-    remplacer(r, 'getFencedPositionOfDrawable', (calculer, id, p) => dansLeMonde(cibleDe(id), () => calculer(id, p)));
+    remplacer(r, 'getFencedPositionOfDrawable', (calculer, id, p) => {
+      const c = cibleDe(id), [x, y] = camera.monde && c && !fixe(c) && !pousse ? camera.milieu : [0, 0];
+      const q = dansLeMonde(c, () => calculer(id, [p[0] - x, p[1] - y]));
+      // Où il allait, si le bord vient de le retenir.
+      if (c) c[VOULU] = q[0] + x === p[0] && q[1] + y === p[1] ? null : [...p, runtime.currentMSecs];
+      return [q[0] + x, q[1] + y];
+    });
     remplacer(r, '_touchingBounds', (calculer, id) => dansLeMonde(null, () => calculer(id), true));
     // Le stylo dessine sur l'écran, là où on voit le sprite.
+    const decalage = () => {
+      const [x, y] = suitLaCamera() ? [camera.x, camera.y] : [0, 0], [px, py] = pousse || [0, 0];
+      return [x - px, y - py];
+    };
     remplacer(r, 'penLine', (tracer, peau, trait, a, b, c, d) => {
-      const [x, y] = suitLaCamera() ? [camera.x, camera.y] : [0, 0];
+      const [x, y] = decalage();
       tracer(peau, trait, a - x, b - y, c - x, d - y);
     });
     remplacer(r, 'penPoint', (tracer, peau, trait, a, b) => {
-      const [x, y] = suitLaCamera() ? [camera.x, camera.y] : [0, 0];
+      const [x, y] = decalage();
       tracer(peau, trait, a - x, b - y);
     });
     remplacer(r, 'penStamp', (tamponner, peau, id) => {
@@ -194,11 +217,146 @@
   });
   runtime.on('PROJECT_START', () => {
     if (runtime.targets.some(c => c.blocks.getScripts().some(b => c.blocks.getBlock(b).opcode === 'marquis_quandNote'))) ouvrirPiano();
+    enleverDecor();
+    if (blocsMurs(POSER.niveau).length) preparerCamera(runtime.getTargetForStage());
     if (!camera.prete) return;
     camera.monde = camera.suivi = null;
+    camera.milieu = [0, 0];
     for (const c of runtime.targets) if (c[FIXE]) { delete c[FIXE]; enPlace(c); }
     allerCamera(0, 0);
   });
+
+  // --------------------------------------------------------- niveau en tuiles
+  // La même chose que marquis.Decor, ligne par ligne.
+  const NOM_TUILE = /^tuile (\S)(?: (solide|plateforme|décor))?(?: (.+))?$/i;
+  const TEINTES = ['#b05c4a', '#5c7ab0', '#68965c', '#b49650', '#8c64a0', '#828282'];
+  const MARGE = 0.25; // un costume qui dépasse un peu dans le sol n'y reste pas pris
+  const decor = {grille: [], tuiles: new Map(), dessins: [], taille: 40, gauche: 0, haut: 0, bords: null, liste: ''};
+  const vide = c => c === undefined || ' .0'.includes(c);
+
+  const enleverDecor = () => {
+    const r = runtime.renderer;
+    for (const [dessin, peau] of decor.dessins) {
+      if (r._allDrawables[dessin]) r.destroyDrawable(dessin, 'pen');
+      if (r._allSkins[peau]) r.destroySkin(peau);
+    }
+    Object.assign(decor, {grille: [], tuiles: new Map(), dessins: [], taille: 40, gauche: 0, haut: 0, bords: null});
+    runtime.requestRedraw();
+  };
+  runtime.on('RUNTIME_DISPOSED', () => {
+    if (!runtime.renderer) return;
+    enleverDecor();
+    camera.monde = camera.suivi = null;
+    camera.milieu = [0, 0];
+    if (camera.prete) allerCamera(0, 0);
+  });
+
+  const poserDecor = (lignes, taille) => {
+    enleverDecor();
+    const scene = runtime.getTargetForStage(), {stageWidth: L, stageHeight: H} = runtime;
+    lignes = lignes.map(l => texte(l).toLowerCase());
+    const colonnes = Math.max(0, ...lignes.map(l => l.length));
+    const t = decor.taille = Math.min(Math.max(Math.round(taille), 4), 400);
+    decor.grille = lignes.map(l => [...l.padEnd(colonnes)].map(c => (vide(c) ? null : c)));
+    for (const c of scene.getCostumes()) {
+      const m = c.name.match(NOM_TUILE), signe = m && m[1].toLowerCase();
+      if (m && !decor.tuiles.has(signe)) decor.tuiles.set(signe, {genre: (m[2] || 'solide').toLowerCase(), nom: m[3] || m[1], costume: c});
+    }
+    decor.gauche = -Math.floor(L / 2);
+    const bas = -Math.floor(H / 2), l = Math.max(colonnes * t, L), h = Math.max(lignes.length * t, H);
+    decor.haut = bas + lignes.length * t;
+    decor.bords = [decor.gauche, decor.gauche + l, bas, bas + h];
+    if (runtime.renderer) dessinerDecor(colonnes, t);
+    camera.monde = [l, h];
+    camera.milieu = [decor.gauche + l / 2, bas + h / 2];
+    allerCamera(camera.x, camera.y);
+    // Au départ, un sprite a pu partir vers sa place avant que le niveau soit là.
+    for (const c of runtime.targets) {
+      const v = c[VOULU];
+      if (v && v[2] === runtime.currentMSecs) c.setXY(v[0], v[1]);
+    }
+  };
+
+  const imageDeTuile = c => {
+    const m = decor.tuiles.get(c), s = m && runtime.renderer._allSkins[m.costume.skinId]._silhouette;
+    if (!s) return null;
+    if (s.unlazy) s.unlazy();
+    if (!s._colorData) return null;
+    const toile = Object.assign(document.createElement('canvas'), {width: s._width, height: s._height});
+    toile.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s._colorData), s._width, s._height), 0, 0);
+    return toile;
+  };
+  // En morceaux : une carte graphique refuse les images trop larges.
+  const dessinerDecor = (colonnes, t) => {
+    // Le décor va devant le stylo, donc le stylo doit exister avant.
+    if (runtime.ext_pen) runtime.ext_pen._getPenLayerID();
+    const r = runtime.renderer, images = new Map(), large = Math.max(1, Math.floor(1024 / t));
+    for (let debut = 0; debut < colonnes; debut += large) {
+      const rangees = decor.grille.map(g => g.slice(debut, debut + large));
+      const haut = rangees.findIndex(g => g.some(Boolean));
+      if (haut < 0) continue;
+      let bas = rangees.length;
+      while (!rangees[bas - 1].some(Boolean)) bas--;
+      const toile = Object.assign(document.createElement('canvas'), {width: rangees[0].length * t, height: (bas - haut) * t});
+      const d = toile.getContext('2d');
+      d.imageSmoothingQuality = 'high';
+      rangees.slice(haut, bas).forEach((g, j) => g.forEach((c, i) => {
+        if (!c) return;
+        if (!images.has(c)) images.set(c, imageDeTuile(c));
+        const image = images.get(c);
+        d.imageSmoothingEnabled = !!image && image.width > t;
+        d.fillStyle = TEINTES[((c.charCodeAt(0) - 49) % 6 + 6) % 6];
+        if (image) d.drawImage(image, i * t, j * t, t, t);
+        else d.fillRect(i * t, j * t, t, t);
+      }));
+      const peau = r.createBitmapSkin(d.getImageData(0, 0, toile.width, toile.height), 1, [0, 0]);
+      const dessin = r.createDrawable('pen');
+      r.updateDrawableSkinId(dessin, peau);
+      r.updateDrawablePosition(dessin, [decor.gauche + debut * t, decor.haut - haut * t]);
+      decor.dessins.push([dessin, peau]);
+    }
+    runtime.requestRedraw();
+  };
+
+  const genreDeCase = (colonne, rangee) => {
+    const c = (decor.grille[rangee] || [])[colonne];
+    return c && (decor.tuiles.has(c) ? decor.tuiles.get(c).genre : 'solide');
+  };
+  // À la première image, un sprite attend à sa place que le niveau soit posé.
+  const pasEncoreLa = cible => !decor.bords && !!cible[VOULU] && cible[VOULU][2] === runtime.currentMSecs;
+  const boiteDe = cible => {
+    const b = cible.getBounds(), x = Math.round(cible.x), y = Math.round(cible.y);
+    return b ? [b.left - x, b.right - x, b.bottom - y, b.top - y] : [0, 0, 0, 0];
+  };
+  const colonnesDe = (x, g, d) => {
+    const marge = Math.min(0.12, (d - g) / decor.taille / 8);
+    return [(x + g - decor.gauche) / decor.taille + marge, (x + d - decor.gauche) / decor.taille - marge];
+  };
+  const retenir = (bord, pas, mini, maxi) => {
+    if (!decor.bords) return bord + pas;
+    return pas > 0 ? Math.max(bord, Math.min(bord + pas, maxi)) : Math.min(bord, Math.max(bord + pas, mini));
+  };
+  // La première face de tuile que rencontre un bord du sprite. Une face cachée
+  // par sa voisine ne compte pas : le sol est lisse.
+  const faceDevant = (vertical, depart, pas, debut, fin, plateformes = false) => {
+    if (!(Math.abs(pas) < 1000 && isFinite(depart + debut + fin))) return null;
+    const sens = pas > 0 ? 1 : -1, arrivee = depart + pas;
+    const premier = Math.floor(debut + 1e-6), dernier = Math.ceil(fin - 1e-6);
+    for (let i = sens > 0 ? Math.ceil(depart - MARGE) : Math.floor(depart + MARGE); (arrivee - i) * sens > 0; i += sens) {
+      const tuile = sens > 0 ? i : i - 1;
+      for (let n = premier; n < dernier; n++) {
+        const genre = vertical ? genreDeCase(n, tuile) : genreDeCase(tuile, n);
+        if (genre === 'plateforme' && plateformes) return i;
+        if (genre === 'solide' && (vertical ? genreDeCase(n, tuile - sens) : genreDeCase(tuile - sens, n)) !== 'solide') return i;
+      }
+    }
+    return null;
+  };
+  const solSousLesPieds = cible => {
+    if (etat(cible).vy > 0) return false;
+    const [g, d, b] = boiteDe(cible);
+    return faceDevant(true, (decor.haut - cible.y - b) / decor.taille, 0.02, ...colonnesDe(cible.x, g, d), true) !== null;
+  };
 
   // -------------------------------------------------------------- piano MIDI
   const piano = {ouvert: false, branche: false, note: 0, force: 0, enfoncees: new Set(), attente: [], cible: null};
@@ -282,11 +440,12 @@
     }
   };
 
-  // ----------------------------------------------------------- carte des murs
+  // ------------------------------------------- carte des murs, niveau en tuiles
   // La fenêtre est dans web/carte.mjs; ici, on lui donne le projet et on y
   // range ce qu'elle rend. La carte reste une liste ordinaire.
-  const blocsMurs = () => runtime.targets.filter(c => c.isOriginal).flatMap(c =>
-    Object.values(c.blocks._blocks).filter(b => b.opcode === 'marquis_3dMurs').map(bloc => ({bloc, cible: c})));
+  const POSER = {murs: 'marquis_3dMurs', niveau: 'marquis_poserDecor'};
+  const blocsMurs = opcode => runtime.targets.filter(c => c.isOriginal).flatMap(c =>
+    Object.values(c.blocks._blocks).filter(b => b.opcode === opcode).map(bloc => ({bloc, cible: c})));
   const listesVues = () => [runtime.getTargetForStage(), vm.editingTarget].filter((c, i, t) => c && t.indexOf(c) === i)
     .flatMap(c => Object.values(c.variables).filter(v => v.type === 'list'));
 
@@ -300,7 +459,7 @@
   };
 
   // De quoi se promener dans une première carte, en blocs ordinaires.
-  const blocsDuDepart = (nomListe, x, y, direction) => {
+  const fabrique = () => {
     const blocs = [];
     const bloc = (opcode, inputs = {}, fields = {}, reste = {}) => {
       const b = {id: `d${blocs.length}`, opcode, inputs: {}, fields: {}, next: null, parent: null, topLevel: false, shadow: false, ...reste};
@@ -318,7 +477,34 @@
       liste.forEach((b, i) => { if (i) { b.parent = liste[i - 1].id; liste[i - 1].next = b.id; } });
       return liste[0];
     };
-    const si = (bouton, faire) => bloc('control_if', {CONDITION: bloc('marquis_appuie', {}, {J: 1, B: bouton}), SUBSTACK: faire});
+    const appuie = bouton => bloc('marquis_appuie', {}, {J: 1, B: bouton});
+    const si = (bouton, faire) => bloc('control_if', {CONDITION: typeof bouton === 'string' ? appuie(bouton) : bouton, SUBSTACK: faire});
+    return {blocs, bloc, suite, si, appuie};
+  };
+  // Les vitesses vont avec la grandeur des cases : un saut monte de deux cases.
+  const blocsDuNiveau = (nomListe, taille, x, y) => {
+    const {blocs, bloc, suite, si, appuie} = fabrique(), dixieme = n => Math.round(n * 10) / 10;
+    const marcher = (cote, direction) => suite([
+      bloc('motion_pointindirection', {DIRECTION: direction}),
+      bloc('marquis_allerDecor', {PAS: dixieme(taille / 10)}, {COTE: cote})]);
+    suite([
+      bloc('event_whenflagclicked', {}, {}, {topLevel: true, x: 40, y: 40}),
+      bloc('marquis_poserDecor', {TAILLE: taille}, {LISTE: nomListe}),
+      bloc('motion_gotoxy', {X: x, Y: y}),
+      bloc('motion_setrotationstyle', {}, {STYLE: 'left-right'}),
+      bloc('marquis_suivre'),
+      bloc('control_forever', {SUBSTACK: suite([
+        si('gauche', marcher('la gauche', -90)),
+        si('droite', marcher('la droite', 90)),
+        si(bloc('operator_or', {OPERAND1: appuie('A'), OPERAND2: appuie('haut')}), bloc('marquis_sauter', {V: dixieme(taille * 0.3)})),
+        bloc('marquis_tomber', {G: dixieme(taille / 50)}),
+        si(bloc('marquis_estTombe'), suite([bloc('motion_gotoxy', {X: x, Y: y}), bloc('marquis_mettreVitesse', {X: 0, Y: 0})]))
+      ])})
+    ]);
+    return blocs;
+  };
+  const blocsDuDepart = (nomListe, x, y, direction) => {
+    const {blocs, bloc, suite, si} = fabrique();
     suite([
       bloc('event_whenflagclicked', {}, {}, {topLevel: true, x: 40, y: 40}),
       bloc('motion_gotoxy', {X: x, Y: y}),
@@ -346,27 +532,67 @@
     return [[90, 1, 0], [180, 0, 1], [-90, -1, 0], [0, 0, -1]].reduce((a, b) => (loin(b) > loin(a) ? b : a))[0];
   };
 
-  const ouvrirCarte = async nomVoulu => {
-    const {dessinerCarte, estUneCarte, horizon} = await import(new URL('../web/carte.mjs', location.href).href);
-    const scene = runtime.getTargetForStage(), murs = blocsMurs(), utiles = new Set(murs.map(m => m.bloc.fields.LISTE.value));
+  // Où un sprite commence : le premier « aller à x y » de ses scripts du
+  // drapeau. Sans lui, c'est là où il est.
+  const allersA = c => {
+    const valeur = (b, n) => {
+      const v = b.inputs[n] && c.blocks.getBlock(b.inputs[n].block);
+      return v && v.fields.NUM ? v.fields.NUM : null;
+    };
+    return Object.values(c.blocks._blocks).filter(b => b.opcode === 'motion_gotoxy').map(b => ({b, x: valeur(b, 'X'), y: valeur(b, 'Y')})).filter(a => a.x && a.y);
+  };
+  const depart = c => {
+    const allers = allersA(c);
+    for (const id of c.blocks.getScripts()) {
+      let b = c.blocks.getBlock(id);
+      if (b.opcode !== 'event_whenflagclicked') continue;
+      for (; b; b = c.blocks.getBlock(b.next)) {
+        const a = allers.find(aller => aller.b === b);
+        if (a) return [nombre(a.x.value), nombre(a.y.value)];
+      }
+    }
+    return [c.x, c.y];
+  };
+  const deplacerDepart = (c, x, y) => {
+    const [vx, vy] = depart(c);
+    for (const a of allersA(c)) {
+      if (nombre(a.x.value) === vx && nombre(a.y.value) === vy) { a.x.value = String(x); a.y.value = String(y); }
+    }
+    c.blocks.resetCache();
+    c.setXY(x, y, true);
+  };
+
+  // Ce qu'on voit d'un sprite, à partir de sa position.
+  const allure = c => {
+    const costume = c.getCostumes()[c.currentCostume], k = c.size / 100 / (costume.bitmapResolution || 1);
+    return {id: c.id, nom: c.getName(), x: depart(c)[0], y: depart(c)[1], image: costume.asset.encodeDataURI(),
+      dessin: [-costume.rotationCenterX * k, costume.rotationCenterY * k, costume.size[0] * k, costume.size[1] * k]};
+  };
+
+  const ouvrirCarte = async (nomVoulu, niveau) => {
+    const {dessinerCarte, estUneCarte, horizon, ciel} = await import(new URL('../web/carte.mjs', location.href).href);
+    const scene = runtime.getTargetForStage(), opcode = niveau ? POSER.niveau : POSER.murs;
+    const noms = o => new Set(blocsMurs(o).map(m => m.bloc.fields.LISTE.value));
+    const murs = blocsMurs(opcode), utiles = noms(opcode), ailleurs = noms(niveau ? POSER.murs : POSER.niveau);
     const rangees = v => v.value.map(String);
-    const toutes = listesVues(), listes = toutes.filter(v => utiles.has(v.name) || v.name === nomVoulu || estUneCarte(rangees(v)));
+    const toutes = listesVues(), listes = toutes.filter(v => utiles.has(v.name) || v.name === nomVoulu || !ailleurs.has(v.name) && estUneCarte(rangees(v)));
     let choisie = nomVoulu || (listes[0] || {}).name;
     for (let i = 1; !choisie; i++) {
-      const nom = i > 1 ? `carte ${i}` : 'carte';
+      const base = niveau ? 'niveau' : 'carte', nom = i > 1 ? `${base} ${i}` : base;
       if (!toutes.some(v => v.name === nom)) choisie = nom;
     }
     const mur = murs.find(m => m.bloc.fields.LISTE.value === choisie) || murs[0];
     const cote = mur && mur.cible.blocks.getBlock(mur.bloc.inputs.TAILLE.block);
     const taille = cote && cote.fields.NUM ? Math.max(1, nombre(cote.fields.NUM.value)) : 40;
-    const debute = !runtime.targets.some(c => Object.values(c.blocks._blocks).some(b => b.opcode.startsWith('marquis_3d')));
+    const debute = !runtime.targets.some(c => Object.values(c.blocks._blocks).some(b => (niveau ? b.opcode === opcode : b.opcode.startsWith('marquis_3d'))));
     const image = c => c.asset.encodeDataURI();
     const resultat = await dessinerCarte({
       cartes: listes.map(v => ({nom: v.name, rangees: rangees(v)})), choisie, taille,
       arrierePlans: scene.getCostumes().map(c => ({nom: c.name, image: image(c)})),
-      sprites: runtime.targets.filter(c => c.isOriginal && !c.isStage).map(c =>
-        ({id: c.id, nom: c.getName(), x: c.x, y: c.y, image: image(c.getCostumes()[c.currentCostume])})),
-      aider: debute ? 'Pour commencer : ajouter le ciel, le sol et les blocs pour s\'y promener' : ''
+      sprites: runtime.targets.filter(c => c.isOriginal && !c.isStage).map(allure),
+      ecran: niveau ? [runtime.stageWidth, runtime.stageHeight] : null,
+      aider: !debute ? '' : niveau ? 'Pour commencer : ajouter le ciel et les blocs pour courir et sauter' :
+        'Pour commencer : ajouter le ciel, le sol et les blocs pour s\'y promener'
     });
     if (!resultat) return;
     for (const [nom, valeurs] of Object.entries(resultat.cartes)) {
@@ -379,38 +605,54 @@
       v.value = valeurs;
       v._monitorUpToDate = false;
     }
+    for (const {nom, nouveau} of resultat.renoms) scene.renameCostume(scene.getCostumes().findIndex(c => c.name === nom), nouveau);
     for (const a of resultat.ajouts) await ajouterImage(scene, a.nom, a);
+    const carte = () => rangees(listesVues().find(v => v.name === choisie));
+    if (niveau) { // on voit tout de suite le résultat sur la scène
+      preparerCamera(scene);
+      poserDecor(carte(), taille);
+    }
     for (const s of resultat.sprites) {
       const c = runtime.getTargetById(s.id);
-      if (c) c.setXY(s.x, s.y, true);
+      if (c) deplacerDepart(c, s.x, s.y);
     }
     if (resultat.aider) {
+      for (const c of runtime.targets) if (c.isOriginal && !c.isStage) c.setXY(...depart(c), true);
       const heros = vm.editingTarget && !vm.editingTarget.isStage ? vm.editingTarget : runtime.targets.find(c => c.isOriginal && !c.isStage);
       // Un ciel seulement si la scène est encore vide.
-      if (scene.getCostumes().filter(c => !/^mur( |$)/i.test(c.name)).length < 2) {
-        await ajouterImage(scene, 'ciel et sol', await horizon(runtime.stageWidth, runtime.stageHeight), true);
+      if (scene.getCostumes().filter(c => !/^(mur|tuile)( |$)/i.test(c.name)).length < 2) {
+        await ajouterImage(scene, niveau ? 'ciel' : 'ciel et sol', await (niveau ? ciel : horizon)(runtime.stageWidth, runtime.stageHeight), true);
       }
-      if (heros) {
-        await vm.shareBlocksToTarget(blocsDuDepart(choisie, heros.x, heros.y, versLePassage(resultat.cartes[choisie] || rangees(listes.find(v => v.name === choisie)), heros.x / 40, heros.y / 40)), heros.id);
-        vm.setEditingTarget(heros.id);
+      if (heros && niveau) {
+        // Un héros plus haut que deux cases ne passe nulle part.
+        const [, , bas, haut] = boiteDe(heros);
+        if (haut - bas > 2 * taille) {
+          heros.setSize(Math.floor(heros.size * 1.5 * taille / (haut - bas)));
+          heros.setXY(heros.x, heros.y + bas - boiteDe(heros)[2], true); // les pieds au même endroit
+        }
+        await vm.shareBlocksToTarget(blocsDuNiveau(choisie, taille, Math.round(heros.x), Math.round(heros.y)), heros.id);
+      } else if (heros) {
+        await vm.shareBlocksToTarget(blocsDuDepart(choisie, heros.x, heros.y, versLePassage(carte(), heros.x / 40, heros.y / 40)), heros.id);
       }
+      if (heros) vm.setEditingTarget(heros.id);
     }
     vm.refreshWorkspace();
     vm.emitTargetsUpdate();
     runtime.emitProjectChanged();
     runtime.requestRedraw();
   };
-  const montrerCarte = nom => ouvrirCarte(nom).catch(e => {
+  const montrerCarte = (nom, niveau) => ouvrirCarte(nom, niveau).catch(e => {
     console.error(e);
-    alert('La carte ne s\'ouvre pas : ' + e.message);
+    alert(`${niveau ? 'Le niveau' : 'La carte'} ne s'ouvre pas : ` + e.message);
   });
 
-  // Un double-clic sur « bâtir les murs », ou son menu du clic droit, ouvre la carte.
+  // Un double-clic sur « bâtir les murs » ou « poser le niveau », ou leur menu du clic droit, ouvre la carte.
   const brancherBlocs = () => {
     const SB = window.ScratchBlocks;
     if (!SB || SB.marquisCarte) return;
     SB.marquisCarte = true;
-    const deLaCarte = b => b && b.type === 'marquis_3dMurs' && !b.isInFlyout;
+    const deLaCarte = b => b && Object.values(POSER).includes(b.type) && !b.isInFlyout;
+    const montrer = b => montrerCarte(b.getFieldValue('LISTE'), b.type === POSER.niveau);
     let dernier = null, instant = 0;
     const cliquer = SB.Gesture.prototype.doBlockClick_;
     SB.Gesture.prototype.doBlockClick_ = function () {
@@ -419,13 +661,13 @@
       const deuxieme = dernier === b.id && Date.now() - instant < 500;
       dernier = deuxieme ? null : b.id;
       instant = Date.now();
-      return deuxieme ? montrerCarte(b.getFieldValue('LISTE')) : cliquer.call(this);
+      return deuxieme ? montrer(b) : cliquer.call(this);
     };
     const menu = SB.BlockSvg.prototype.showContextMenu_;
     SB.BlockSvg.prototype.showContextMenu_ = function (e) {
       if (deLaCarte(this)) {
         this.customContextMenu = options => options.unshift(
-          {text: 'Dessiner la carte…', enabled: true, callback: () => montrerCarte(this.getFieldValue('LISTE'))});
+          {text: this.type === POSER.niveau ? 'Dessiner le niveau…' : 'Dessiner la carte…', enabled: true, callback: () => montrer(this)});
       }
       return menu.call(this, e);
     };
@@ -464,6 +706,16 @@
           {opcode: 'fixer', blockType: C, text: 'attacher ce sprite [OU]', arguments: {OU: menu('attaches')}},
           {opcode: 'cameraX', blockType: R, text: 'x de la caméra'},
           {opcode: 'cameraY', blockType: R, text: 'y de la caméra'},
+          titre('Niveau en tuiles'),
+          {func: 'niveau', blockType: Scratch.BlockType.BUTTON, text: 'Dessiner un niveau'},
+          {opcode: 'poserDecor', blockType: C, text: 'poser le niveau [LISTE], cases de [TAILLE] pas', arguments: {LISTE: menu('listes'), TAILLE: n(40)}},
+          {opcode: 'allerDecor', blockType: C, text: 'aller vers [COTE] de [PAS] pas sans traverser le solide', arguments: {COTE: menu('cotesDecor'), PAS: n(4)}},
+          {opcode: 'tomber', blockType: C, text: 'tomber avec la gravité [G] jusqu\'au sol', arguments: {G: n(0.8)}},
+          {opcode: 'sauter', blockType: C, text: 'sauter à la vitesse [V] si je suis au sol', arguments: {V: n(12)}},
+          {opcode: 'auSol', blockType: Scratch.BlockType.BOOLEAN, text: 'au sol ?'},
+          {opcode: 'estTombe', blockType: Scratch.BlockType.BOOLEAN, text: 'tombé sous le niveau ?'},
+          {opcode: 'tuileA', blockType: R, text: 'tuile à x: [X] y: [Y]', arguments: {X: n(0), Y: n(0)}},
+          {opcode: 'enleverDecor', blockType: C, text: 'enlever le niveau'},
           titre('Labyrinthe en 3D'),
           {func: 'carte', blockType: Scratch.BlockType.BUTTON, text: 'Dessiner la carte des murs'},
           {opcode: '3dMurs', blockType: C, text: 'bâtir les murs de la liste [LISTE], cases de [TAILLE] pas', arguments: {LISTE: menu('listes'), TAILLE: n(40)}},
@@ -485,6 +737,7 @@
         ],
         menus: {
           cotes: {acceptReporters: false, items: ['haut', 'bas', 'gauche', 'droite']},
+          cotesDecor: {acceptReporters: false, items: ['la droite', 'la gauche', 'le haut', 'le bas']},
           cotes3d: {acceptReporters: false, items: ['l\'avant', 'l\'arrière', 'la gauche', 'la droite']},
           listes: {acceptReporters: false, items: 'listes'},
           attaches: {acceptReporters: false, items: ['à l\'écran', 'au monde']},
@@ -495,7 +748,8 @@
     }
 
     planche () { demanderPlanche(); }
-    carte () { montrerCarte(); }
+    carte () { montrerCarte('', false); }
+    niveau () { montrerCarte('', true); }
 
     mettreVitesse ({X, Y}, {target}) { const e = etat(target); e.vx = nombre(X); e.vy = nombre(Y); }
     ajouterVitesse ({X, Y}, {target}) { const e = etat(target); e.vx += nombre(X); e.vy += nombre(Y); }
@@ -517,6 +771,7 @@
 
     monde ({L, H}, {target}) {
       preparerCamera(target);
+      camera.milieu = [0, 0];
       camera.monde = [Math.max(nombre(L), runtime.stageWidth), Math.max(nombre(H), runtime.stageHeight)];
       allerCamera(camera.x, camera.y);
     }
@@ -528,6 +783,49 @@
       target[FIXE] = OU !== 'au monde';
       enPlace(target);
       runtime.requestRedraw();
+    }
+
+    poserDecor ({LISTE, TAILLE}, {target}) {
+      const v = target.lookupVariableByNameAndType(texte(LISTE), 'list');
+      if (!v) return;
+      preparerCamera(target);
+      poserDecor(v.value, nombre(TAILLE));
+    }
+    enleverDecor () { enleverDecor(); }
+    allerDecor ({COTE, PAS}, {target}) {
+      const vertical = /haut|bas/.test(COTE), pas = nombre(PAS) * (/gauche|bas/.test(COTE) ? -1 : 1), t = decor.taille;
+      if (!pas || pasEncoreLa(target)) return;
+      const [g, d, b, h] = boiteDe(target), bornes = decor.bords || [];
+      let {x, y} = target;
+      if (vertical) {
+        const bord = pas > 0 ? h : b;
+        const face = faceDevant(true, (decor.haut - y - bord) / t, -pas / t, ...colonnesDe(x, g, d));
+        y = face === null ? retenir(y + bord, pas, bornes[2], bornes[3]) - bord : decor.haut - face * t - bord;
+      } else {
+        const bord = pas > 0 ? d : g, haut = (decor.haut - y - h) / t, bas = (decor.haut - y - b) / t;
+        const marge = Math.min(MARGE, (bas - haut) / 4);
+        const face = faceDevant(false, (x + bord - decor.gauche) / t, pas / t, haut + marge, bas - marge);
+        x = face === null ? retenir(x + bord, pas, bornes[0], bornes[1]) - bord : decor.gauche + face * t - bord;
+      }
+      target.setXY(x, y);
+    }
+    tomber ({G}, {target}) {
+      const e = etat(target), t = decor.taille;
+      if (pasEncoreLa(target)) return;
+      e.vy -= nombre(G);
+      if (!e.vy) return;
+      const [g, d, b, h] = boiteDe(target), bord = e.vy < 0 ? b : h;
+      const face = faceDevant(true, (decor.haut - target.y - bord) / t, -e.vy / t, ...colonnesDe(target.x, g, d), e.vy < 0);
+      if (face === null) return target.setXY(target.x, target.y + e.vy);
+      e.vy = 0;
+      target.setXY(target.x, decor.haut - face * t - bord);
+    }
+    sauter ({V}, {target}) { if (solSousLesPieds(target)) etat(target).vy = nombre(V); }
+    auSol (_, {target}) { return solSousLesPieds(target); }
+    estTombe (_, {target}) { return target.y + boiteDe(target)[2] < (decor.bords ? decor.bords[2] : -runtime.stageHeight / 2); }
+    tuileA ({X, Y}) {
+      const c = (decor.grille[Math.floor((decor.haut - nombre(Y)) / decor.taille)] || [])[Math.floor((nombre(X) - decor.gauche) / decor.taille)];
+      return c ? (decor.tuiles.has(c) ? decor.tuiles.get(c).nom : c) : '';
     }
     // La vue en 3D se joue seulement en pygame, comme le Python : ici, on voit
     // les sprites d'en haut.

@@ -677,6 +677,7 @@ class Sprite:
         self._stylo = _Stylo()
         self._canaux, self._attendus, self._bulle = {}, [], None
         self._image = None       # résultat gardé de _pret()
+        self._voulu = None       # où il allait, si le bord vient de le retenir
         self._fixe = False       # à l'écran, sans suivre la caméra
         for nom, v in vars(type(self)).items():
             if isinstance(v, Liste):
@@ -702,7 +703,9 @@ class Sprite:
     def aller_a(self, x, y):
         avant = self._x, self._y
         if self.jeu.cloture:
+            voulu = x, y
             x, y = self._cloturer(x, y)
+            self._voulu = None if (x, y) == voulu else (voulu, self.jeu._maintenant)
         self._x, self._y = x, y
         if self._stylo.baisse:
             self.jeu._tracer(avant, (x, y), self._stylo, self._fixe)
@@ -764,7 +767,7 @@ class Sprite:
         self._change(image=True)
 
     def rebondir_si_bord(self):
-        g, d, b, h = self._limites(serrees=True)
+        g, d, b, h = self._dans_les_bords(serrees=True)
         large, haut = self._bords()
         bords = [(max(0, large + g), "gauche"), (max(0, haut - h), "haut"),
                  (max(0, large - d), "droite"), (max(0, haut + b), "bas")]
@@ -782,7 +785,7 @@ class Sprite:
         else:
             dy = -max(0.2, abs(dy))
         self.direction = math.degrees(math.atan2(dy, dx)) + 90
-        g, d, b, h = self._limites(serrees=True)
+        g, d, b, h = self._dans_les_bords(serrees=True)
         self.aller_a(self._x + max(0, -large - g) + min(0, large - d),
                      self._y + min(0, haut - h) + max(0, -haut - b))
 
@@ -804,6 +807,14 @@ class Sprite:
         x, y = arrondir(self._x), arrondir(self._y)  # Scratch dessine au pixel entier
         return x + g, x + d, y + b, y + h
 
+    def _dans_les_bords(self, serrees=False):
+        """Les mêmes limites, comptées à partir du milieu du monde."""
+        (g, d, b, h), (mx, my) = self._limites(serrees), self._milieu()
+        return g - mx, d - mx, b - my, h - my
+
+    def _milieu(self):
+        return (0, 0) if self._fixe else self.jeu._camera.milieu
+
     def _haut_du_corps(self):
         """(gauche, droite, bas) à l'écran de la tranche du haut : la bulle s'y accroche."""
         g, d, b = self.costumes[self._costume].tranche_du_haut(self._taille, *self._orientation())
@@ -813,7 +824,7 @@ class Sprite:
     def _cloturer(self, x, y):
         """Comme Scratch, garde un bout du sprite à l'écran."""
         ici_x, ici_y = arrondir(self._x), arrondir(self._y)
-        g, d, b, h = self._limites()
+        g, d, b, h = self._dans_les_bords()
         marge = min(15, math.floor(min(d - g, h - b) / 2))
         large, haut = self._bords()
         sx, sy = large - marge, haut - marge
@@ -1018,7 +1029,7 @@ class Sprite:
     def touche(self, but):
         """Est-ce que je touche ce sprite, SOURIS ou BORD ?"""
         if but == BORD:
-            g, d, b, h = self._limites(serrees=True)
+            g, d, b, h = self._dans_les_bords(serrees=True)
             large, haut = self._bords()
             return g < -large or d > large or h > haut or b < -haut
         if but == SOURIS:
@@ -1492,12 +1503,14 @@ class Camera:
     def _recommencer(self):
         self.x = self.y = 0
         self.taille_monde = self._suivi = None
+        self.milieu = 0, 0  # le point au milieu du monde
         for s in self._jeu.sprites[1:]:
             s._fixe = False
 
-    def monde(self, largeur, hauteur):
+    def monde(self, largeur, hauteur, milieu=(0, 0)):
         """Agrandit la scène : les bords sont ceux du monde, centré sur (0, 0),
         et la caméra n'en sort pas."""
+        self.milieu = milieu
         self.taille_monde = max(largeur, self._jeu.largeur), max(hauteur, self._jeu.hauteur)
         self._aller(self.x, self.y)
 
@@ -1519,7 +1532,8 @@ class Camera:
     def _aller(self, x, y):
         if self.taille_monde:
             l, h = [(m - e) / 2 for m, e in zip(self.taille_monde, (self._jeu.largeur, self._jeu.hauteur))]
-            x, y = min(max(x, -l), l), min(max(y, -h), h)
+            mx, my = self.milieu
+            x, y = min(max(x, mx - l), mx + l), min(max(y, my - h), my + h)
         x, y = arrondir(x), arrondir(y)
         if (x, y) != (self.x, self.y):
             self.x, self.y = x, y
@@ -1540,8 +1554,224 @@ class Camera:
     def zone_visible(self):
         """Où chercher une couleur, y vers le bas : tout le monde, ou l'écran."""
         l, h = self.taille_monde or (self._jeu.largeur, self._jeu.hauteur)
-        x, y = (0, 0) if self.taille_monde else (self.x, self.y)
+        x, y = self.milieu if self.taille_monde else (self.x, self.y)
         return int(x - l // 2), int(-y - h // 2), int(l + 1), int(h + 1)
+
+
+class Decor:
+    """Un niveau fait de tuiles : le sol, les plateformes, les nuages.
+
+    C'est une liste de lignes de texte, un caractère par case; un espace, un
+    point ou un 0 est vide. L'image de la tuile « 1 » est l'arrière-plan
+    « tuile 1 solide herbe ». Trois genres : « solide », « plateforme » (on y
+    tombe, mais on passe au travers en montant) et « décor » (pour les yeux).
+
+    Le coin en bas à gauche du niveau est celui de l'écran de départ : l'ajout
+    de cases à droite ou en haut ne déplace rien."""
+
+    NOM = re.compile(r"tuile (\S)(?: (solide|plateforme|décor))?(?: (.+))?$", re.I)
+    TEINTES = [(176, 92, 74), (92, 122, 176), (104, 150, 92), (180, 150, 80), (140, 100, 160), (130, 130, 130)]
+    MARGE = 0.25  # un costume qui dépasse un peu dans le sol n'y reste pas pris
+
+    def __init__(self, jeu):
+        self._jeu = jeu
+        self.enlever()
+
+    # --- ce que les scripts utilisent
+    def poser(self, lignes, taille=40):
+        """Installe le niveau : `lignes`, une liste de textes; `taille`, le côté
+        d'une case en pas. Le monde et la caméra prennent sa grandeur."""
+        jeu, lignes = self._jeu, [texte(l).lower() for l in lignes]
+        colonnes = max(map(len, lignes), default=0)
+        self._grille = [[None if c in " .0" else c for c in l.ljust(colonnes)] for l in lignes]
+        self.taille = t = min(max(arrondir(nombre(taille)), 4), 400)
+        self._tuiles = {}
+        for c in jeu.sprites[0].costumes:
+            m = self.NOM.match(c.nom)
+            if m and m.group(1).lower() not in self._tuiles:
+                self._tuiles[m.group(1).lower()] = (m.group(2) or "solide").lower(), m.group(3) or m.group(1), c
+        self._gauche, self._bas = -(jeu.largeur // 2), -(jeu.hauteur // 2)
+        self._haut = self._bas + len(lignes) * t
+        l, h = max(colonnes * t, jeu.largeur), max(len(lignes) * t, jeu.hauteur)
+        self._bords = self._gauche, self._gauche + l, self._bas, self._bas + h
+        self._dessiner_d_avance()
+        jeu._camera.monde(l, h, (self._gauche + l / 2, self._bas + h / 2))
+        # Au départ, un sprite a pu partir vers sa place avant que le niveau soit là.
+        for s in jeu.sprites[1:]:
+            if s._voulu and s._voulu[1] == jeu._maintenant:
+                s.aller_a(*s._voulu[0])
+        jeu.a_redessiner = True
+
+    def enlever(self):
+        self._grille, self._tuiles, self._morceaux, self.taille = [], {}, [], 40
+        self._gauche = self._bas = self._haut = 0
+        self._bords = None
+        self._jeu.a_redessiner = True
+
+    def aller(self, sprite, pas, cote="droite"):
+        """Va vers la « droite », la « gauche », le « haut » ou le « bas » sans
+        traverser les tuiles solides ni sortir du niveau."""
+        if self._pas_encore_la(sprite):
+            return
+        pas, vertical = nombre(pas), cote in ("haut", "bas")
+        if cote in ("gauche", "bas"):
+            pas = -pas
+        if not pas:
+            return
+        g, d, b, h = self._boite(sprite)
+        x, y = sprite.x, sprite.y
+        if vertical:
+            bord = h if pas > 0 else b
+            face = self._face(True, (self._haut - y - bord) / self.taille, -pas / self.taille, *self._colonnes(x, g, d))
+            y = self._retenir(y + bord, pas, self._bords and self._bords[2:]) - bord if face is None else self._haut - face * self.taille - bord
+        else:
+            bord = d if pas > 0 else g
+            haut, bas = (self._haut - y - h) / self.taille, (self._haut - y - b) / self.taille
+            marge = min(self.MARGE, (bas - haut) / 4)
+            face = self._face(False, (x + bord - self._gauche) / self.taille, pas / self.taille, haut + marge, bas - marge)
+            x = self._retenir(x + bord, pas, self._bords and self._bords[:2]) - bord if face is None else self._gauche + face * self.taille - bord
+        sprite.aller_a(x, y)
+
+    def tomber(self, sprite, gravite=0.8):
+        """Ajoute la gravité à sa vitesse, puis monte ou descend. Les tuiles
+        solides l'arrêtent, et les plateformes quand il descend."""
+        if self._pas_encore_la(sprite):
+            return
+        sprite.vy -= nombre(gravite)
+        if not sprite.vy:
+            return
+        g, d, b, h = self._boite(sprite)
+        bord = b if sprite.vy < 0 else h
+        face = self._face(True, (self._haut - sprite.y - bord) / self.taille, -sprite.vy / self.taille,
+                          *self._colonnes(sprite.x, g, d), plateformes=sprite.vy < 0)
+        if face is None:
+            sprite.aller_a(sprite.x, sprite.y + sprite.vy)
+        else:
+            sprite.vy = 0
+            sprite.aller_a(sprite.x, self._haut - face * self.taille - bord)
+
+    def au_sol(self, sprite):
+        """Vrai s'il est debout sur une tuile solide ou une plateforme."""
+        if sprite.vy > 0:
+            return False
+        g, d, b, h = self._boite(sprite)
+        return self._face(True, (self._haut - sprite.y - b) / self.taille, 0.02,
+                          *self._colonnes(sprite.x, g, d), plateformes=True) is not None
+
+    def sauter(self, sprite, vitesse=12):
+        """Saute, mais seulement s'il est debout sur le décor."""
+        if self.au_sol(sprite):
+            sprite.vy = nombre(vitesse)
+
+    def est_tombe(self, sprite):
+        """Vrai s'il est passé sous le niveau, dans un trou."""
+        return sprite.y + self._boite(sprite)[2] < (self._bords[2] if self._bords else -self._jeu.hauteur / 2)
+
+    def tuile_a(self, x, y):
+        """Le nom de la tuile à cet endroit, comme « herbe », ou ""."""
+        c = self._case(math.floor((nombre(x) - self._gauche) / self.taille), math.floor((self._haut - nombre(y)) / self.taille))
+        return self._tuiles[c][1] if c in self._tuiles else c or ""
+
+    def _pas_encore_la(self, sprite):
+        """À la première image, il attend à sa place que le niveau soit posé."""
+        return not self._bords and sprite._voulu and sprite._voulu[1] == self._jeu._maintenant
+
+    # --- les collisions, en cases à partir du coin en haut à gauche
+    def _case(self, colonne, rangee):
+        if 0 <= rangee < len(self._grille) and 0 <= colonne < len(self._grille[0]):
+            return self._grille[rangee][colonne]
+
+    def _genre(self, colonne, rangee):
+        c = self._case(colonne, rangee)
+        return c and (self._tuiles[c][0] if c in self._tuiles else "solide")
+
+    def _boite(self, sprite):
+        """(gauche, droite, bas, haut) de ce qu'on voit du sprite, à partir de son centre."""
+        g, d, b, h = sprite._limites(serrees=True)
+        x, y = arrondir(sprite.x), arrondir(sprite.y)
+        return g - x, d - x, b - y, h - y
+
+    def _colonnes(self, x, g, d):
+        marge = min(0.12, (d - g) / self.taille / 8)
+        return (x + g - self._gauche) / self.taille + marge, (x + d - self._gauche) / self.taille - marge
+
+    @staticmethod
+    def _retenir(bord, pas, bornes):
+        """Le bord du sprite après ce pas, sans sortir du niveau."""
+        if bornes and pas > 0:
+            return max(bord, min(bord + pas, bornes[1]))
+        if bornes:
+            return min(bord, max(bord + pas, bornes[0]))
+        return bord + pas
+
+    def _face(self, vertical, depart, pas, debut, fin, plateformes=False):
+        """La première face de tuile que rencontre un bord du sprite. Une face
+        cachée par sa voisine ne compte pas : le sol est lisse."""
+        sens, arrivee = (1 if pas > 0 else -1), depart + pas
+        i = math.ceil(depart - self.MARGE) if sens > 0 else math.floor(depart + self.MARGE)
+        rangs = range(math.floor(debut + 1e-6), math.ceil(fin - 1e-6))
+        if not (abs(pas) < 1000 and math.isfinite(depart + debut + fin)):
+            return None  # une vitesse folle : le niveau est loin derrière
+        while (arrivee - i) * sens > 0:
+            tuile = i if sens > 0 else i - 1
+            for n in rangs:
+                genre = self._genre(n, tuile) if vertical else self._genre(tuile, n)
+                if genre == "plateforme" and plateformes:
+                    return i
+                if genre == "solide" and (self._genre(n, tuile - sens) if vertical else self._genre(tuile - sens, n)) != "solide":
+                    return i
+            i += sens
+        return None
+
+    # --- le dessin
+    def _dessiner_d_avance(self):
+        """Colle les tuiles une fois pour toutes, en morceaux larges comme deux
+        écrans environ. RLEACCEL saute les trous : le Pi copie juste les tuiles."""
+        t, self._morceaux, images = self.taille, [], {}
+        colonnes = len(self._grille[0]) if self._grille else 0
+        large = max(1, 1024 // t)
+        for debut in range(0, colonnes, large):
+            rangees = [r[debut:debut + large] for r in self._grille]
+            pleines = [i for i, r in enumerate(rangees) if any(r)]
+            if not pleines:
+                continue
+            haut, bas = pleines[0], pleines[-1] + 1
+            image = pygame.Surface((len(rangees[0]) * t, (bas - haut) * t), pygame.SRCALPHA)
+            for j, r in enumerate(rangees[haut:bas]):
+                for i, c in enumerate(r):
+                    if c:
+                        if c not in images:
+                            images[c] = self._image(c)
+                        image.blit(images[c], (i * t, j * t))
+            image.set_alpha(255, pygame.RLEACCEL)
+            # x du monde, et y vers le bas
+            self._morceaux.append((image, self._gauche + debut * t, haut * t - self._haut))
+
+    def _image(self, c):
+        t = self.taille
+        if c in self._tuiles:
+            source = self._tuiles[c][2].image
+            if source.get_size() == (t, t):
+                return source
+            reduire = t < source.get_width() and t < source.get_height()
+            image = (pygame.transform.smoothscale if reduire else pygame.transform.scale)(source, (t, t))
+            if pygame.mask.from_surface(source, 254).count() < source.get_width() * source.get_height():
+                return image
+            # smoothscale rend un peu transparent; une tuile pleine doit le rester.
+            pleine = pygame.Surface((t, t)).convert()
+            pleine.fill(image.get_at((t // 2, t // 2))[:3])
+            pleine.blit(image, (0, 0))
+            return pleine
+        image = pygame.Surface((t, t))
+        image.fill(self.TEINTES[(ord(c[0]) - 49) % len(self.TEINTES)])
+        return image
+
+    def _coller(self, ecran, x, y):
+        """Dessine la partie du niveau dont le coin en haut à gauche est en (x, y), y vers le bas."""
+        l, h = ecran.get_size()
+        for image, gauche, haut in self._morceaux:
+            if gauche - x < l and gauche - x + image.get_width() > 0 and haut - y < h and haut - y + image.get_height() > 0:
+                ecran.blit(image, (gauche - x, haut - y))
 
 
 class Vue3D:
@@ -2005,6 +2235,7 @@ class Jeu:
         self._encre = self._decor = None
         self._conservees, self._sauve, self._fichier_sauve = [], None, None
         self.camera = self._camera = Camera(self)
+        self.decor = self._tuiles = Decor(self)
         self.vue3d = self._vue3d = Vue3D(self)
         self._musique, self._tempo = _Musique(self), 60
         self.piano = self._piano = Piano(self)
@@ -2148,6 +2379,7 @@ class Jeu:
         self._camera._recommencer()
         self._piano._recommencer()
         self._vue3d.arreter()
+        self._tuiles.enlever()
         self._demarrer("drapeau", None)
 
     def tout_arreter(self):
@@ -2251,8 +2483,10 @@ class Jeu:
                 image, x, y = sprite._couleurs()
                 if zone.colliderect((x, y), image.get_size()):
                     s.blit(image, (x - zone.x, y - zone.y))
-            if sprite is self.sprites[0] and self._encre:
-                s.blit(self._encre, (self._camera.x - self.largeur // 2 - zone.x, -self._camera.y - self.hauteur // 2 - zone.y))
+            if sprite is self.sprites[0]:
+                if self._encre:
+                    s.blit(self._encre, (self._camera.x - self.largeur // 2 - zone.x, -self._camera.y - self.hauteur // 2 - zone.y))
+                self._tuiles._coller(s, zone.x, zone.y)
         return s
 
     # --- sons
@@ -2471,6 +2705,8 @@ class Jeu:
         if self._vue3d._sprite:
             self._vue3d._dessiner(self.ecran, visibles)
             visibles = [s for s in visibles if s._fixe]
+        else:
+            self._tuiles._coller(self.ecran, self._camera.x - self.largeur // 2, -self._camera.y - self.hauteur // 2)
         for sprite in visibles:
             self.ecran.blit(sprite._pret()[0], sprite._rect())
         for sprite in visibles:

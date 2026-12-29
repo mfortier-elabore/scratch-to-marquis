@@ -1,0 +1,4 @@
+{"largeur": 320, "hauteur": 240, "images": 420, "cadence": 30, "photos": [5, 60, 120, 200, 300, 419],
+ "options": {"maxClones": 300, "miscLimits": true, "fencing": true},
+ "touches": [[10, 150, "droite"], [45, 50, "haut"], [75, 80, "haut"], [100, 104, "haut"], [130, 136, "haut"],
+             [150, 175, "gauche"], [175, 300, "droite"], [185, 187, "haut"], [205, 290, "haut"], [300, 400, "gauche"], [330, 420, "haut"]]}

@@ -61,6 +61,27 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
+## Dessiner un niveau en tuiles
+
+Pour un jeu de plateformes, ou un jeu vu d'en haut avec des murs :
+
+| Bloc | Python produit |
+| --- | --- |
+| poser le niveau niveau, cases de 40 pas | `jeu.decor.poser(jeu.niveau, 40)` |
+| aller vers la droite de 4 pas sans traverser le solide | `jeu.decor.aller(self, 4, "droite")` |
+| tomber avec la gravité 0.8 jusqu'au sol | `jeu.decor.tomber(self, 0.8)` |
+| sauter à la vitesse 12 si je suis au sol | `jeu.decor.sauter(self, 12)` |
+| au sol ?, tombé sous le niveau ? | `jeu.decor.au_sol(self)`, `jeu.decor.est_tombe(self)` |
+| tuile à x: 0 y: 0 | `jeu.decor.tuile_a(0, 0)`, par exemple `"lave"` |
+| enlever le niveau | `jeu.decor.enlever()` |
+
+- **Dessiner un niveau**, dans les blocs Marquis, ouvre une grille à peindre au clic, avec des tuiles fournies ou des images à soi. La première fois, elle peut ajouter le ciel et les blocs pour courir et sauter. Un double-clic sur « poser le niveau » la rouvre, tout comme le lien « Dessiner le niveau » dans l'éditeur Python.
+- Une tuile est solide, une plateforme (on y monte par-dessous) ou du décor (on passe devant).
+- Un sprite glissé sur la grille change aussi son premier « aller à x y » du drapeau vert : il commence là où on l'a mis.
+- L'écran de départ est le coin en bas à gauche du niveau, avec les x et y habituels de Scratch. Le niveau s'allonge vers la droite et vers le haut sans rien déplacer, et la caméra n'en sort pas.
+- Le niveau est une liste ordinaire de rangées, et l'image de la tuile 1 est l'arrière-plan « tuile 1 solide herbe »; la grille s'occupe de ces noms.
+- Le décor est dessiné une seule fois, d'avance : à chaque image, le Pi copie seulement la partie visible.
+
 ## Voir en 3D
 
 Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeux :

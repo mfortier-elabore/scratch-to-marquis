@@ -1,7 +1,7 @@
 // Un jeu tout en Python : le code, les images, les sons et le jeu qui roule à côté.
 import {Editeur, demander, element, pret} from './editeur.js';
 import * as projets from './projets.js';
-import {appels, arrierePlans, changements, trouverCartes} from './cartes.js';
+import {appels, arrierePlans, changements, ecranDe, trouverCartes, trouverSprites} from './cartes.js';
 
 const $ = id => document.getElementById(id);
 const DEUX = n => String(n).padStart(2, '0');
@@ -95,28 +95,41 @@ $('ajouter').onchange = async e => {
   garder();
 };
 
-// ---------------------------------------------------------- la carte des murs
+// ------------------------------------------- la carte des murs et les niveaux
 // La fenêtre est la même que dans l'éditeur de blocs.
 const module = import(new URL('../../carte.mjs', import.meta.url).href);
 let estUneCarte = () => false;
-const dessiner = async nom => {
+const mesurer = adresse => new Promise(oui => {
+  const i = new Image();
+  i.onload = () => oui([i.naturalWidth, i.naturalHeight]);
+  i.onerror = () => oui([0, 0]);
+  i.src = adresse;
+});
+const dessiner = async (nom, niveau = false) => {
   const {dessinerCarte} = await module;
-  const avant = editeur.code, cartes = trouverCartes(avant, estUneCarte), fond = arrierePlans(avant);
-  const choisie = nom || (cartes[0] || {}).nom || 'carte', murs = appels(avant);
+  const avant = editeur.code, cartes = trouverCartes(avant, estUneCarte, niveau), fond = arrierePlans(avant);
+  const choisie = nom || (cartes[0] || {}).nom || (niveau ? 'niveau' : 'carte'), murs = appels(avant).filter(a => a.niveau === niveau);
+  const sprites = trouverSprites(avant);
   const adresses = [];
   const image = court => {
     const octets = projet.fichiers[`${projet.nom}/${court}`];
     if (octets) adresses.push(URL.createObjectURL(new Blob([octets])));
     return octets ? adresses.at(-1) : '';
   };
+  const surLaCarte = await Promise.all(sprites.map(async s => {
+    const adresse = image(s.fichier), [l, h] = await mesurer(adresse), k = s.taille / 100 / s.echelle;
+    return {id: s.id, nom: s.nom, x: s.x, y: s.y, image: adresse,
+      dessin: [-s.centre[0] * s.taille / 100, s.centre[1] * s.taille / 100, l * k, h * k]};
+  }));
   const resultat = await dessinerCarte({
+    ecran: niveau ? ecranDe(avant) : null, sprites: surLaCarte,
     cartes: cartes.map(({nom: n, rangees}) => ({nom: n, rangees})), choisie,
     taille: (murs.find(m => m.nom === choisie) || murs[0] || {}).taille, nomPython: true,
     arrierePlans: (fond ? fond.liste : []).map(c => ({nom: c.nom, image: image(c.fichier)}))
   });
   adresses.forEach(a => URL.revokeObjectURL(a));
   if (!resultat) return;
-  if (resultat.ajouts.length && !fond) alert('Les images des nouveaux murs sont dans le projet, mais je ne trouve pas la liste costumes de la classe Scene pour les y mettre.');
+  if (resultat.ajouts.length && !fond) alert('Les nouvelles images sont dans le projet, mais je ne trouve pas la liste costumes de la classe Scene pour les y mettre.');
   const ajouts = resultat.ajouts.map(a => {
     const base = `images/${a.nom.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w-]+/g, '_').toLowerCase()}`;
     let fichier = `${base}.png`;
@@ -124,18 +137,21 @@ const dessiner = async nom => {
     projet.fichiers[`${projet.nom}/${fichier}`] = a.png;
     return {...a, fichier};
   });
-  editeur.remplacer(changements(avant, cartes, resultat, ajouts));
+  editeur.remplacer(changements(avant, cartes, resultat, ajouts, sprites));
   montrerFichiers();
   garder();
-  const c = trouverCartes(editeur.code, estUneCarte).find(x => x.nom === Object.keys(resultat.cartes)[0]);
+  const c = trouverCartes(editeur.code, estUneCarte, niveau).find(x => x.nom === Object.keys(resultat.cartes)[0]);
   if (c) editeur.allerA(c.ligne);
 };
 module.then(m => { estUneCarte = m.estUneCarte; });
 editeur.liens(texte => {
-  const cartes = trouverCartes(texte, estUneCarte).map(c => ({ligne: c.ligne, texte: 'Dessiner la carte', args: [c.nom]}));
-  return cartes.concat(appels(texte).map(a => ({ligne: a.ligne, texte: 'Dessiner la carte', args: [a.nom]})));
+  const lien = ({ligne, nom, niveau}) => ({ligne, texte: niveau ? 'Dessiner le niveau' : 'Dessiner la carte', args: [nom, niveau]});
+  const niveaux = trouverCartes(texte, estUneCarte, true).filter(c => appels(texte).some(a => a.niveau && a.nom === c.nom));
+  const cartes = trouverCartes(texte, estUneCarte).filter(c => !niveaux.some(n => n.nom === c.nom));
+  return [...niveaux, ...cartes, ...appels(texte)].map(lien);
 }, dessiner);
 $('carte').onclick = () => dessiner();
+$('niveau').onclick = () => dessiner('', true);
 
 // -------------------------------------------------------------------- le jeu
 const etat = texte => { $('etat').textContent = texte; $('etat').hidden = !texte; };

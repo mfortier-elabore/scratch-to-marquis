@@ -90,6 +90,16 @@ AIDE = {
         ("jeu.camera.fixer(self)", "ce sprite reste à sa place à l'écran : score, vies"),
         ("jeu.camera.x", "le point du monde au centre de l'écran"),
     ],
+    "Niveau en tuiles": [
+        ("jeu.decor.poser(${1:jeu.niveau}, ${2:40})", "pose le niveau; clique sur « Dessiner le niveau » au-dessus pour le peindre"),
+        ("jeu.decor.aller(self, ${1:4}, \"${2:droite}\")", "va vers la droite, la gauche, le haut ou le bas sans traverser le solide"),
+        ("jeu.decor.tomber(self, ${1:0.8})", "applique la gravité, une fois par image; le solide et les plateformes l'arrêtent"),
+        ("jeu.decor.sauter(self, ${1:12})", "saute, s'il est debout sur le décor"),
+        ("jeu.decor.au_sol(self)", "vrai s'il est debout sur le décor"),
+        ("jeu.decor.est_tombe(self)", "vrai s'il est tombé sous le niveau"),
+        ("jeu.decor.tuile_a(${1:self.x}, ${2:self.y})", "le nom de la tuile à cet endroit, ou \"\""),
+        ("jeu.decor.enlever()", "retire le niveau"),
+    ],
     "Vue en 3D": [
         ("jeu.vue3d.murs(${1:jeu.labyrinthe}, ${2:40})", "bâtit les murs d'une carte; clique sur « Dessiner la carte » au-dessus pour la peindre"),
         ("jeu.vue3d.voir(self)", "montre le jeu par les yeux de ce sprite"),
