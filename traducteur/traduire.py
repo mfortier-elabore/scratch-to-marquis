@@ -430,6 +430,7 @@ VALEURS = {
     "music_getTempo": ("jeu.tempo", "nombre"),
     "marquis_noteDuPiano": ("jeu.piano.note", "nombre"), "marquis_forceDuPiano": ("jeu.piano.force", "nombre"),
     "marquis_pianoEnfonce": ("jeu.piano.enfoncee({N})", "booleen"), "marquis_pianoBranche": ("jeu.piano.branche", "booleen"),
+    "marquis_3dDistance": ("jeu.vue3d.distance_du_mur(self)", "nombre"),
     "marquis_cameraX": ("jeu.camera.x", "nombre"), "marquis_cameraY": ("jeu.camera.y", "nombre"),
     "marquis_vitesseX": ("self.vx", "nombre"), "marquis_vitesseY": ("self.vy", "nombre"),
     "marquis_appuie": ("jeu.joueur({J!n}).appuie({B!c})", "booleen"),
@@ -451,6 +452,7 @@ ACTIONS = {
     "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
     "music_setInstrument": "self.instrument = {INSTRUMENT!m}", "music_setTempo": "jeu.tempo = {TEMPO}",
     "marquis_pianoJoue": "jeu.piano.jouer_avec(self)",
+    "marquis_3dVoir": "jeu.vue3d.voir(self)", "marquis_3dArreter": "jeu.vue3d.arreter()",
     "marquis_monde": "jeu.camera.monde({L}, {H})", "marquis_placerCamera": "jeu.camera.placer({X}, {Y})",
     "marquis_suivre": "jeu.camera.suivre(self)",
     "marquis_mettreVitesse": "self.vx, self.vy = {X}, {Y}",
@@ -925,6 +927,16 @@ class Cible:
             return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
         if op == "sound_playuntildone":
             return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
+        if op == "marquis_3dMurs":
+            nom = b["fields"]["LISTE"][0]
+            cle = self.cle("lists", nom, None)
+            if cle is None:
+                self.probleme("« bâtir les murs » : la liste « %s » n'existe pas" % nom)
+                return []
+            return ["jeu.vue3d.murs(%s, %s)" % (self.projet.variables[cle], self.num(b, "TAILLE", 0))]
+        if op == "marquis_3dMarcher":
+            cote = b["fields"]["COTE"][0].replace("'", " ").split()[-1]
+            return ["jeu.vue3d.marcher(self, %s%s)" % (self.num(b, "PAS", 0), "" if cote == "avant" else ", " + litteral_texte(cote))]
         if op == "marquis_fixer":
             return ["jeu.camera.fixer(self%s)" % ("" if b["fields"]["OU"][0] == "à l'écran" else ", False")]
         if op in ("music_midiPlayDrumForBeats", "music_midiSetInstrument"):

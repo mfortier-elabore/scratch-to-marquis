@@ -61,6 +61,23 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
+## Voir en 3D
+
+Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeux :
+
+| Bloc | Python produit |
+| --- | --- |
+| bâtir les murs de la liste labyrinthe, cases de 40 pas | `jeu.vue3d.murs(jeu.labyrinthe, 40)` |
+| voir en 3D par les yeux de ce sprite | `jeu.vue3d.voir(self)` |
+| revenir à la vue d'en haut | `jeu.vue3d.arreter()` |
+| aller vers l'avant de 3 pas sans traverser les murs | `jeu.vue3d.marcher(self, 3)` |
+| distance du mur devant | `jeu.vue3d.distance_du_mur(self)` |
+
+- Chaque élément de la liste est une rangée de cases : un espace, un point ou un 0 est un passage, tout autre caractère est un mur. Le centre du labyrinthe est à (0, 0).
+- L'arrière-plan nommé « mur 1 » habille les murs 1, « mur 2 » les murs 2, et ainsi de suite. L'arrière-plan courant sert de ciel et de plancher.
+- Les autres sprites se voient de face, debout sur le sol, à leur x et leur y. Ceux attachés à l'écran (score, vies) restent en place.
+- La vue 3D existe seulement en pygame : dès qu'un projet s'en sert, le drapeau vert de l'éditeur le joue en pygame. Exemple : `exemples/labyrinthe/labyrinthe.sb3`.
+
 ## Musique et piano
 
 Les blocs **Musique** de Scratch (extensions, en bas à gauche) marchent en pygame et sur le RetroPie, avec les mêmes 21 instruments et 18 tambours : `yield from self.note(60, 0.5)`, `yield from self.tambour(1, 0.25)`, `self.instrument = 12`, `jeu.tempo = 120`.

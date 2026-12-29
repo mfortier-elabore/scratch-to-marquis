@@ -90,6 +90,14 @@ AIDE = {
         ("jeu.camera.fixer(self)", "ce sprite reste à sa place à l'écran : score, vies"),
         ("jeu.camera.x", "le point du monde au centre de l'écran"),
     ],
+    "Vue en 3D": [
+        ("jeu.vue3d.murs(${1:jeu.labyrinthe}, ${2:40})", "bâtit les murs d'une liste de lignes : 1 à 9 = un mur, espace = un passage"),
+        ("jeu.vue3d.voir(self)", "montre le jeu par les yeux de ce sprite"),
+        ("jeu.vue3d.arreter()", "revient à la vue d'en haut"),
+        ("jeu.vue3d.marcher(self, ${1:3})", "avance sans traverser les murs; ajoute \"arrière\", \"gauche\" ou \"droite\" pour l'autre côté"),
+        ("jeu.vue3d.distance_du_mur(self)", "distance du mur droit devant"),
+        ("jeu.vue3d.mur_a(${1:self.x}, ${2:self.y})", "le mur à cet endroit, ou \"\" si c'est libre"),
+    ],
     "Clones et sons": [
         ("self.creer_clone()", "crée une copie de ce sprite"),
         ("self.supprimer_ce_clone()", "retire ce clone"),

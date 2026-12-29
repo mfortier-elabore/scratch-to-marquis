@@ -313,6 +313,12 @@
           {opcode: 'cameraX', blockType: R, text: 'x de la caméra'},
           {opcode: 'cameraY', blockType: R, text: 'y de la caméra'},
           '---',
+          {opcode: '3dMurs', blockType: C, text: 'bâtir les murs de la liste [LISTE], cases de [TAILLE] pas', arguments: {LISTE: menu('listes'), TAILLE: n(40)}},
+          {opcode: '3dVoir', blockType: C, text: 'voir en 3D par les yeux de ce sprite'},
+          {opcode: '3dArreter', blockType: C, text: 'revenir à la vue d\'en haut'},
+          {opcode: '3dMarcher', blockType: C, text: 'aller vers [COTE] de [PAS] pas sans traverser les murs', arguments: {COTE: menu('cotes3d'), PAS: n(3)}},
+          {opcode: '3dDistance', blockType: R, text: 'distance du mur devant'},
+          '---',
           {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
           {opcode: 'noteDuPiano', blockType: R, text: 'note jouée au piano'},
           {opcode: 'forceDuPiano', blockType: R, text: 'force de la note'},
@@ -326,6 +332,8 @@
         ],
         menus: {
           cotes: {acceptReporters: false, items: ['haut', 'bas', 'gauche', 'droite']},
+          cotes3d: {acceptReporters: false, items: ['l\'avant', 'l\'arrière', 'la gauche', 'la droite']},
+          listes: {acceptReporters: false, items: 'listes'},
           attaches: {acceptReporters: false, items: ['à l\'écran', 'au monde']},
           joueurs: {acceptReporters: false, items: ['1', '2', '3', '4']},
           boutons: {acceptReporters: false, items: ['gauche', 'droite', 'haut', 'bas', 'A', 'B', 'X', 'Y', 'Start', 'Select', 'L', 'R']}
@@ -367,6 +375,22 @@
       enPlace(target);
       runtime.requestRedraw();
     }
+    // La vue en 3D se joue seulement en pygame, comme le Python : ici, on voit
+    // les sprites d'en haut.
+    listes () {
+      const cibles = [runtime.getTargetForStage(), runtime.getEditingTarget()];
+      const noms = cibles.flatMap(c => c ? Object.values(c.variables).filter(v => v.type === 'list').map(v => v.name) : []);
+      return noms.length ? [...new Set(noms)] : ['labyrinthe'];
+    }
+    '3dMurs' () {}
+    '3dVoir' () {}
+    '3dArreter' () {}
+    '3dMarcher' ({COTE, PAS}, {target}) {
+      const a = (target.direction + {arrière: 180, gauche: -90, droite: 90, avant: 0}[COTE.split(/['’ ]/).pop()]) * Math.PI / 180;
+      target.setXY(target.x + nombre(PAS) * Math.sin(a), target.y + nombre(PAS) * Math.cos(a));
+    }
+    '3dDistance' () { return 0; }
+
     noteDuPiano () { ouvrirPiano(); return piano.note; }
     forceDuPiano () { ouvrirPiano(); return piano.force; }
     pianoEnfonce ({N}) { ouvrirPiano(); return piano.enfoncees.has(Math.round(nombre(N))); }

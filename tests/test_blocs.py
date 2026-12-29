@@ -66,6 +66,14 @@ class CommeTurboWarp(unittest.TestCase):
         for a, b in zip(sorted(map(float, obtenu)), sorted(map(float, voulu))):
             self.assertAlmostEqual(a, b, delta=0.07)
 
+    def test_labyrinthe(self):
+        """Le joueur avance jusqu'au mur au bout du couloir, sans le traverser."""
+        etats = comparer.jouer(os.path.join(RACINE, "exemples", "labyrinthe", "labyrinthe.sb3"), {
+            "images": 200, "cadence": 30, "touches": [[5, 145, "haut"]]})
+        x, y = etats[-1][0]["Joueur"][0][:2]
+        self.assertEqual(x, -260)
+        self.assertTrue(66 < y < 70, y)
+
     def test_syntaxe_python_37(self):
         with tempfile.TemporaryDirectory() as d:
             for projet in (os.path.join(ICI, "temoins.sb3"), os.path.join(ICI, "marquis.sb3"),
@@ -137,6 +145,74 @@ class Musique(unittest.TestCase):
         self.assertTrue(p.enfoncee(64))
         self.assertFalse(p.enfoncee(60))
         self.assertEqual([n[2] for n in jeu._musique._en_cours], [0, marquis.math.inf])
+
+
+class VueEn3D(unittest.TestCase):
+    def setUp(self):
+        self.ouvert = Jouet(["111111", "1  2 1", "1 11 1", "1    1", "111111"])
+
+    def test_distances(self):
+        jeu, oeil = self.ouvert.jeu, self.ouvert.oeil
+        oeil.aller_a(-60, 40)  # la case en haut à gauche
+        for direction, voulu in ((90, 60), (0, 20), (-90, 20), (180, 100)):
+            oeil.direction = direction
+            self.assertAlmostEqual(jeu.vue3d.distance_du_mur(oeil), voulu)
+        self.assertEqual(jeu.vue3d.mur_a(20, 40), "2")
+        self.assertEqual(jeu.vue3d.mur_a(-60, 40), "")
+        self.assertEqual(jeu.vue3d.mur_a(9999, 0), "")
+
+    def test_murs_solides(self):
+        jeu, oeil = self.ouvert.jeu, self.ouvert.oeil
+        oeil.aller_a(-60, 40)
+        oeil.direction = 90
+        jeu.vue3d.marcher(oeil, 500)
+        self.assertTrue(-13 < oeil.x <= -8, oeil.x)
+        jeu.vue3d.marcher(oeil, 10, "arrière")
+        self.assertTrue(-23 < oeil.x <= -18, oeil.x)
+        oeil.aller_a(-60, 40)
+        oeil.direction = 150  # en biais : il longe le mur jusqu'en bas
+        for _ in range(100):
+            jeu.vue3d.marcher(oeil, 3)
+        self.assertTrue(-52 < oeil.y + 0 <= -40, oeil.y)
+
+    def test_un_mur_cache_un_sprite(self):
+        jeu, oeil, cible = self.ouvert.jeu, self.ouvert.oeil, self.ouvert.cible
+        jeu.vue3d.voir(oeil)
+        oeil.aller_a(-60, -40)
+        oeil.direction = 90
+        cible.aller_a(60, -40)
+        self.assertTrue(self.ouvert.voit_la_cible())
+        oeil.aller_a(-60, 40)
+        cible.aller_a(60, 40)  # derrière le mur 2
+        self.assertFalse(self.ouvert.voit_la_cible())
+        jeu.vue3d.arreter()
+        self.assertTrue(self.ouvert.voit_la_cible())
+
+    def tearDown(self): marquis.fermer()
+
+
+class Jouet:
+    """Un petit jeu ouvert : un oeil, une cible rose et des murs."""
+
+    def __init__(self, murs):
+        rose = pygame.Surface((20, 20), pygame.SRCALPHA)
+        rose.fill((255, 0, 200))
+        with tempfile.TemporaryDirectory() as d:
+            pygame.image.save(rose, os.path.join(d, "rose.png"))
+            classes = [type(nom, (base,), {"nom": nom, "costumes": [marquis.Costume("rose", "rose.png", centre=(10, 10))]
+                                           if nom != "Fond" else [marquis.Costume("fond", "fond.png", centre=(160, 120))]})
+                       for nom, base in (("Fond", marquis.Scene), ("Oeil", marquis.Sprite), ("Cible", marquis.Sprite))]
+            pygame.image.save(pygame.Surface((320, 240)), os.path.join(d, "fond.png"))
+            self.jeu = marquis.Jeu("essai", 320, 240)
+            self.jeu.preparer(classes, d)
+        self.oeil, self.cible = self.jeu.sprites[1:]
+        self.oeil.taille = 10
+        self.jeu.vue3d.murs(murs, 40)
+
+    def voit_la_cible(self):
+        self.jeu.dessiner()
+        e = self.jeu.ecran
+        return any(e.get_at((x, y))[:3] == (255, 0, 200) for x in range(0, 320, 4) for y in range(0, 240, 4))
 
 
 class MenuCommun(unittest.TestCase):

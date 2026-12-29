@@ -341,17 +341,18 @@ index 5e0b017..f00da70 100644
  };
 diff --git a/src/lib/marquis-python.js b/src/lib/marquis-python.js
 new file mode 100644
-index 0000000..a814e49
+index 0000000..9822dc8
 --- /dev/null
 +++ b/src/lib/marquis-python.js
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,127 @@
 +// Les blocs Python de Marquis : leur titre dans l'éditeur, et la fenêtre de
 +// code qui s'ouvre quand on clique sur leur texte ou deux fois sur le bloc.
 +const BLOCS = ['marquis_python', 'marquis_pythonValeur', 'marquis_pythonTest'];
 +const LONGUEUR = 32;
 +
++// La vue en 3D n'existe qu'en pygame, elle aussi.
 +const utilisePython = vm => vm.runtime.targets.some(cible =>
-+    Object.values(cible.blocks._blocks).some(b => BLOCS.includes(b.opcode)));
++    Object.values(cible.blocks._blocks).some(b => BLOCS.includes(b.opcode) || b.opcode.startsWith('marquis_3d')));
 +
 +// Le bloc Python dont ce champ contient le code, ou null.
 +const blocDe = champ => {

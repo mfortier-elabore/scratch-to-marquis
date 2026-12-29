@@ -1544,6 +1544,200 @@ class Camera:
         return int(x - l // 2), int(-y - h // 2), int(l + 1), int(h + 1)
 
 
+class Vue3D:
+    """Le jeu vu par les yeux d'un sprite, comme dans les premiers jeux en 3D.
+
+    Le monde reste à plat : chaque sprite garde son x, son y et sa direction. Les
+    murs viennent d'une liste de lignes de texte, vue d'en haut. Un espace, un
+    point ou un 0 est un passage; tout autre caractère est un mur."""
+
+    LARGEUR_COLONNE, OUVERTURE = 3, 0.62  # en pixels; 0.62 donne un angle de 64 degrés
+    TEINTES = [(176, 92, 74), (92, 122, 176), (104, 150, 92), (180, 150, 80), (140, 100, 160), (130, 130, 130)]
+
+    def __init__(self, jeu):
+        self._jeu, self._sprite, self._grille, self.taille = jeu, None, [], 40
+        self._textures, self._colonnes, self._vues = {}, {}, {}
+
+    # --- ce que les scripts utilisent
+    def murs(self, lignes, taille=40):
+        """Bâtit les murs. `lignes` : une liste comme ["11111", "1...1", "11111"];
+        `taille` : le côté d'une case, en pas."""
+        lignes = [texte(l) for l in lignes]
+        colonnes = max(map(len, lignes), default=0)
+        self._grille = [[None if c in " .0" else c for c in l.ljust(colonnes)] for l in lignes]
+        self.taille = max(1, nombre(taille))
+        self._jeu._camera.monde(colonnes * self.taille, len(lignes) * self.taille)
+        self._jeu.a_redessiner = True
+
+    def voir(self, sprite):
+        """Montre le jeu par les yeux de ce sprite."""
+        self._sprite, self._jeu.a_redessiner = sprite, True
+
+    def arreter(self):
+        """Revient à la vue d'en haut."""
+        self._sprite, self._jeu.a_redessiner = None, True
+
+    def marcher(self, sprite, pas, cote="avant"):
+        """Avance sans traverser les murs; en biais, le sprite glisse le long.
+        `cote` : avant, arrière, gauche ou droite."""
+        angle = math.radians(sprite.direction + {"arrière": 180, "gauche": -90, "droite": 90}.get(cote, 0))
+        reste, rayon = nombre(pas), self.taille * 0.2
+        while abs(reste) > 1e-9:  # à petits pas, pour ne pas sauter par-dessus un mur
+            un = max(-rayon, min(rayon, reste))
+            reste -= un
+            x, y = sprite._x + un * math.sin(angle), sprite._y + un * math.cos(angle)
+            if not self._bloque(x, sprite._y, rayon):
+                sprite.aller_a(x, sprite._y)
+            if not self._bloque(sprite._x, y, rayon):
+                sprite.aller_a(sprite._x, y)
+
+    def mur_a(self, x, y):
+        """Le caractère du mur à cet endroit, ou "" dans un passage."""
+        colonne, ligne = self._case(x, y)
+        return self._lire_case(int(colonne // 1), int(ligne // 1)) or ""
+
+    def distance_du_mur(self, sprite):
+        """La distance, en pas, du mur qui est droit devant ce sprite."""
+        a = math.radians(sprite.direction)
+        return self._rayon(*self._case(sprite._x, sprite._y), math.sin(a), -math.cos(a))[0] * self.taille
+
+    # --- la grille, avec y vers le bas
+    def _case(self, x, y):
+        largeur = len(self._grille[0]) if self._grille else 0
+        return x / self.taille + largeur / 2, len(self._grille) / 2 - y / self.taille
+
+    def _lire_case(self, colonne, ligne):
+        if 0 <= ligne < len(self._grille) and 0 <= colonne < len(self._grille[0]):
+            return self._grille[ligne][colonne]
+        return None
+
+    def _bloque(self, x, y, rayon):
+        return any(self.mur_a(x + a, y + b) for a in (-rayon, rayon) for b in (-rayon, rayon))
+
+    def _rayon(self, x, y, dx, dy):
+        """Suit un rayon de case en case. Renvoie (distance, mur, endroit du mur
+        touché de 0 à 1, vrai pour un mur est ou ouest)."""
+        grille = self._grille
+        hauteur, largeur = len(grille), len(grille[0]) if grille else 0
+        colonne, ligne = math.floor(x), math.floor(y)
+        pas_x, pas_y = 1 if dx > 0 else -1, 1 if dy > 0 else -1
+        ecart_x, ecart_y = abs(1 / dx) if dx else math.inf, abs(1 / dy) if dy else math.inf
+        loin_x = (colonne + 1 - x if dx > 0 else x - colonne) * ecart_x if dx else math.inf
+        loin_y = (ligne + 1 - y if dy > 0 else y - ligne) * ecart_y if dy else math.inf
+        while True:
+            if loin_x < loin_y:
+                distance, cote = loin_x, True
+                loin_x += ecart_x
+                colonne += pas_x
+                if not 0 <= colonne < largeur and (colonne < 0) == (dx < 0):
+                    return math.inf, None, 0, True
+            else:
+                distance, cote = loin_y, False
+                loin_y += ecart_y
+                ligne += pas_y
+                if not 0 <= ligne < hauteur and (ligne < 0) == (dy < 0):
+                    return math.inf, None, 0, False
+            if 0 <= ligne < hauteur and 0 <= colonne < largeur and grille[ligne][colonne] is not None:
+                return distance, grille[ligne][colonne], ((y + distance * dy) if cote else (x + distance * dx)) % 1, cote
+
+    # --- le dessin
+    def _texture(self, mur):
+        """L'image d'un mur : l'arrière-plan « mur 1 » pour les 1, sinon « mur »."""
+        if mur not in self._textures:
+            costumes = {c.nom.lower(): c for c in self._jeu.sprites[0].costumes}
+            c = costumes.get("mur " + mur.lower()) or costumes.get("mur")
+            self._textures[mur] = c.image.convert() if c else None
+        return self._textures[mur]
+
+    def _colonne(self, mur, u, hauteur, ombre, ecran):
+        """Une tranche de mur prête à coller. Les tranches servent souvent : on les garde."""
+        cle = mur, u, hauteur, ombre
+        tranche = self._colonnes.get(cle)
+        if tranche is None:
+            if len(self._colonnes) > 6000:
+                self._colonnes.clear()
+            source = self._texture(mur)
+            visible = min(hauteur, ecran)
+            tranche = pygame.Surface((self.LARGEUR_COLONNE, visible)).convert()
+            if source:
+                haut = source.get_height()
+                # Seulement la partie visible, et un peu plus pour que les
+                # tranches voisines s'alignent.
+                marge = max(0, int(haut * (1 - visible / hauteur) / 2) - 1)
+                pris = haut - 2 * marge
+                morceau = source.subsurface((min(u, source.get_width() - 1), marge, 1, pris))
+                morceau = pygame.transform.scale(morceau, (self.LARGEUR_COLONNE, max(1, round(pris * hauteur / haut))))
+                tranche.blit(morceau, (0, (visible - morceau.get_height()) // 2))
+            else:
+                tranche.fill(self.TEINTES[(ord(mur[0]) - 49) % len(self.TEINTES)])
+            tranche.fill((ombre,) * 3, special_flags=pygame.BLEND_RGB_MULT)
+            self._colonnes[cle] = tranche
+        return tranche
+
+    def _dessiner(self, ecran, visibles):
+        jeu, oeil, pas = self._jeu, self._sprite, self.LARGEUR_COLONNE
+        largeur, hauteur = jeu.largeur, jeu.hauteur
+        angle, k = math.radians(oeil.direction), self.OUVERTURE
+        dx, dy = math.sin(angle), -math.cos(angle)
+        cx, cy = -dy * k, dx * k  # vers la droite de l'écran
+        x, y = self._case(oeil._x, oeil._y)
+        focale, milieu = largeur / 2 / k, hauteur / 2
+        profondeurs, collages = [], []
+        for ecran_x in range(0, largeur, pas):
+            c = 2 * (ecran_x + pas / 2) / largeur - 1
+            distance, mur, u, cote = self._rayon(x, y, dx + cx * c, dy + cy * c)
+            profondeurs.append(distance)
+            if mur is None:
+                continue
+            h = int(focale / max(distance, 0.05))
+            h = max(2, h & ~1 if h < hauteur else h & ~15)
+            texture = self._texture(mur)
+            ombre = max(70, 255 - int(distance) * 22 - (45 if cote else 0))
+            tranche = self._colonne(mur, int(u * texture.get_width()) if texture else 0, h, ombre, hauteur)
+            collages.append((tranche, (ecran_x, milieu - tranche.get_height() // 2)))
+        ecran.blits(collages, False)
+        devant = []
+        for s in visibles:
+            if s._fixe or s is oeil:
+                continue
+            a, b = self._case(s._x, s._y)
+            a, b = a - x, b - y
+            loin = a * dx + b * dy
+            if loin > 0.25:
+                devant.append((loin, (b * dx - a * dy) / loin, s))
+        for loin, cote, s in sorted(devant, key=lambda v: -v[0]):
+            self._dessiner_sprite(ecran, s, loin, largeur / 2 + cote * focale, focale / loin, profondeurs)
+
+    def _dessiner_sprite(self, ecran, sprite, loin, centre, case, profondeurs):
+        """Le costume, toujours de face, les pieds sur le sol."""
+        source, cx, _, _ = sprite.costumes[sprite._costume].pret(sprite._taille, 90, False, sprite._allure()[3])
+        zoom = case / self.taille
+        h = int(source.get_height() * zoom)
+        h = h & ~1 if h < 100 else h & ~7
+        w = int(source.get_width() * zoom)
+        gauche = centre - cx * zoom
+        if h < 2 or w < 1 or h > 4 * self._jeu.hauteur or gauche > self._jeu.largeur or gauche + w < 0:
+            return
+        cle = id(source), h
+        garde = self._vues.get(cle)
+        if garde is None or garde[0] is not source:
+            if len(self._vues) > 300:
+                self._vues.clear()
+            garde = self._vues[cle] = source, pygame.transform.scale(source, (max(1, round(source.get_width() * h / source.get_height())), h))
+        image, pas = garde[1], self.LARGEUR_COLONNE
+        gauche, haut = int(gauche), int(self._jeu.hauteur / 2 + case / 2 - h)
+        debut, derniere = None, min(len(profondeurs), (gauche + image.get_width()) // pas + 1)
+        for i in range(max(0, gauche // pas), derniere + 1):
+            visible = i < derniere and profondeurs[i] > loin
+            if visible and debut is None:
+                debut = i
+            elif not visible and debut is not None:
+                x = debut * pas - gauche
+                ecran.blit(image, (debut * pas, haut), (x, 0, (i - debut) * pas, h)) if x >= 0 else ecran.blit(
+                    image, (gauche, haut), (0, 0, (i - debut) * pas + x, h))
+                debut = None
+
+
 # Pour chaque instrument : combien de secondes le son met à s'éteindre après la
 # note, et les notes enregistrées. Les autres notes sont calculées.
 INSTRUMENTS = [
@@ -1810,6 +2004,7 @@ class Jeu:
         self._encre = self._decor = None
         self._conservees, self._sauve, self._fichier_sauve = [], None, None
         self.camera = self._camera = Camera(self)
+        self.vue3d = self._vue3d = Vue3D(self)
         self._musique, self._tempo = _Musique(self), 60
         self.piano = self._piano = Piano(self)
 
@@ -1951,6 +2146,7 @@ class Jeu:
             s.vx, s.vy, s._animation = 0, 0, None
         self._camera._recommencer()
         self._piano._recommencer()
+        self._vue3d.arreter()
         self._demarrer("drapeau", None)
 
     def tout_arreter(self):
@@ -2269,6 +2465,9 @@ class Jeu:
             self._decor = None  # l'arrière-plan vient de changer
         self.ecran.blit(self._fond_complet(), (0, 0))
         visibles = [s for s in self.sprites[1:] if s._visible]
+        if self._vue3d._sprite:
+            self._vue3d._dessiner(self.ecran, visibles)
+            visibles = [s for s in visibles if s._fixe]
         for sprite in visibles:
             self.ecran.blit(sprite._pret()[0], sprite._rect())
         for sprite in visibles:
