@@ -8,7 +8,7 @@
 // ce fichier s'occupe de ces noms pour que personne n'ait à les connaître.
 
 const PASSAGE = ' ', MAX = 64;
-const SIGNES = [...'123456789abcdefghijklmnopqrstuvwxyz'];
+const SIGNES = [...'123456789abcdefghijklmnopqrstuvwxyz!$%&*+=?@~'];
 const TEINTES = ['#b05c4a', '#5c7ab0', '#68965c', '#b49650', '#8c64a0', '#828282']; // comme marquis.Vue3D
 const vide = c => c === undefined || ' .0'.includes(c);
 const teinte = signe => TEINTES[((signe.charCodeAt(0) - 49) % 6 + 6) % 6];
@@ -218,21 +218,60 @@ const charger = src => new Promise(oui => {
 });
 // Une photo devient un carré de mur : le centre, à une taille que le Pi aime.
 const enCarre = image => {
-  const l = image.naturalWidth, h = image.naturalHeight, c = Math.min(l, h), t = toile(COTE, COTE), d = t.getContext('2d');
+  const l = image.naturalWidth || image.width, h = image.naturalHeight || image.height, c = Math.min(l, h), t = toile(COTE, COTE), d = t.getContext('2d');
   d.imageSmoothingQuality = 'high';
   d.drawImage(image, (l - c) / 2, (h - c) / 2, c, c, 0, 0, COTE, COTE);
   return t;
 };
 
 const opaque = t => t.getContext('2d').getImageData(0, 0, t.width, t.height).data.every((v, i) => i % 4 !== 3 || v > 200);
-// La dernière rangée où l'on voit quelque chose, 0 si l'image est vide.
-const basDe = image => {
+// Le rectangle de ce qu'on voit : [gauche, haut, droite, bas], ou null si l'image est vide.
+const visible = image => {
   const l = image.naturalWidth || image.width, h = image.naturalHeight || image.height, d = toile(l, h).getContext('2d');
   d.drawImage(image, 0, 0);
   const pixels = d.getImageData(0, 0, l, h).data;
-  let i = pixels.length - 1;
-  while (i > 0 && !pixels[i]) i -= 4;
-  return Math.max(0, Math.ceil((i + 1) / 4 / l));
+  let [g, haut, droite, bas] = [l, h, 0, 0];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < l; x++) {
+      if (!pixels[(y * l + x) * 4 + 3]) continue;
+      g = Math.min(g, x); droite = Math.max(droite, x + 1); haut = Math.min(haut, y); bas = y + 1;
+    }
+  }
+  return bas ? [g, haut, droite, bas] : null;
+};
+// L'éditeur d'images de Scratch rogne ce qui est transparent. Le centre du
+// costume, lui, reste au centre de la case : on la retrouve à partir de lui.
+const enCase = (image, {largeur, hauteur, cx, cy}, cote, coteDuJeu = 2 * Math.max(cx, cy, largeur - cx, hauteur - cy)) => {
+  const t = toile(cote, cote), d = t.getContext('2d'), k = cote / coteDuJeu;
+  d.imageSmoothingEnabled = (image.naturalWidth || image.width) > largeur * k;
+  d.imageSmoothingQuality = 'high';
+  d.drawImage(image, (coteDuJeu / 2 - cx) * k, (coteDuJeu / 2 - cy) * k, largeur * k, hauteur * k);
+  return t;
+};
+/**
+ * Fait une tuile, ou un mur, d'un costume qui sort de l'éditeur d'images.
+ * mesures : {largeur, hauteur, cx, cy} en pas; neuf : dessiné à n'importe quelle grandeur.
+ * Renvoie une toile de cote par cote, ou null si le dessin est vide.
+ */
+export const cadrer = async (adresse, mesures, cote, {neuf = false, mur = false} = {}) => {
+  const image = await charger(adresse), vu = image && image.width && visible(image);
+  if (!vu) return null;
+  const k = mesures.largeur / image.naturalWidth, x = cote / 2 - mesures.cx, y = cote / 2 - mesures.cy;
+  const dedans = x + vu[2] * k > 1 && y + vu[3] * k > 1 && x + vu[0] * k < cote - 1 && y + vu[1] * k < cote - 1;
+  let t;
+  if (dedans && !neuf) t = enCase(image, mesures, cote, cote); // ce qui dépasse est coupé
+  else { // pas encore de case : on le met à sa grandeur
+    const rogne = toile(vu[2] - vu[0], vu[3] - vu[1]);
+    rogne.getContext('2d').drawImage(image, -vu[0], -vu[1]);
+    t = mur ? enCarre(rogne) : enTuile(rogne, cote);
+  }
+  if (mur) { // un mur n'a pas de trous
+    const d = t.getContext('2d');
+    d.globalCompositeOperation = 'destination-over';
+    d.fillStyle = '#808080';
+    d.fillRect(0, 0, t.width, t.height);
+  }
+  return t;
 };
 // Une image découpée entre au complet dans la case, posée en bas.
 const enTuile = (image, cote) => {
@@ -277,6 +316,16 @@ h2 { font-size: 13px; color: var(--doux); margin: 0 4px 6px; font-weight: 600; }
 #genre { display: grid; gap: 4px; margin: 10px 4px 0; font-size: 13px; color: var(--doux); }
 #genre select { color: var(--encre); font-size: 14px; }
 .outils input { font: inherit; color: inherit; width: 68px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--trait); background: var(--carte); }
+.gestes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 4px 0; }
+.gestes button { padding: 5px 4px; font-size: 14px; }
+.gestes button:only-child, .gestes [hidden] + button { grid-column: 1 / -1; }
+#planche { width: min(94vw, 860px); height: auto; max-height: 92vh; padding: 16px; }
+#planche[open] { display: grid; gap: 12px; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#planche p { margin: 0; }
+#planche input { font: inherit; color: inherit; width: 72px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--trait); background: var(--carte); }
+#planche .vue { overflow: auto; background: var(--sol); border-radius: 6px; padding: 10px; }
+#planche .vue canvas { display: block; cursor: pointer; touch-action: manipulation; }
+#planche .rang { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
 .ajouter { width: 100%; margin-top: 6px; }
 .choix { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--trait); }
 .choix button { padding: 5px; display: grid; gap: 4px; justify-items: center; font-size: 13px; overflow-wrap: anywhere; }
@@ -300,7 +349,7 @@ const PAGE = `<dialog aria-labelledby="titre"><main>
 <header><h1 id="titre">Carte des murs</h1><select id="cartes" aria-label="Quelle carte"></select><span class="pousse"></span>
 <button id="annuler">Annuler</button><button id="termine" class="principal">Terminé</button></header>
 <aside><h2>Peindre avec</h2><div id="palette"></div><label id="genre">Cette tuile est
-<select><option value="solide">solide</option><option value="plateforme">une plateforme</option><option value="décor">du décor</option></select></label><button id="ajouter" class="ajouter" aria-expanded="false">Ajouter un matériau</button><div id="choix" class="choix" hidden></div></aside>
+<select><option value="solide">solide</option><option value="plateforme">une plateforme</option><option value="décor">du décor</option></select></label><div id="gestes" class="gestes"><button id="modifier" title="Dans l'éditeur d'images de Scratch">Modifier</button><button id="exporter" title="L'image PNG de cette case">Exporter</button></div><button id="ajouter" class="ajouter" aria-expanded="false">Ajouter un matériau</button><div id="choix" class="choix" hidden></div></aside>
 <section><div class="outils">
 <div><button id="pinceau" aria-pressed="true" title="Peins au clic, ou en glissant. Le clic droit efface.">Pinceau</button><button id="remplir" aria-pressed="false" title="Remplit toute la zone d'un clic">Remplir</button></div>
 <div><button id="defaire" title="Ctrl+Z">Défaire</button><button id="refaire" title="Ctrl+Y">Refaire</button></div>
@@ -310,7 +359,12 @@ const PAGE = `<dialog aria-labelledby="titre"><main>
 <label class="case tuiles" title="Les cases s'ajoutent en haut">Hauteur <input id="rangees" type="number" min="3" max="64"></label>
 </div><div class="plan"><canvas id="plan" tabindex="0" role="application" aria-label="La carte vue d'en haut. Les flèches changent de case, la barre d'espace peint."></canvas></div></section>
 <footer><span id="etat" role="status"></span><label class="case" id="aider"><input type="checkbox" checked> <span></span></label></footer>
-</main></dialog>`;
+</main></dialog>
+<dialog id="planche" aria-labelledby="titre-planche"><h1 id="titre-planche">Découper une planche</h1>
+<div class="rang"><label>Côté d'une case, en pixels <input id="pas" type="number" min="4" max="512"></label>
+<label>Nom <input id="nom-planche" style="width: 150px"></label><button id="toutes">Tout choisir</button></div>
+<div class="vue"><canvas id="cases" aria-label="Clique sur les cases à garder"></canvas></div>
+<div class="rang"><span id="compte" role="status"></span><span class="pousse"></span><button id="laisser">Annuler</button><button id="garder" class="principal">Ajouter</button></div></dialog>`;
 
 let ouverte = false;
 
@@ -326,9 +380,11 @@ let ouverte = false;
  *   dessin: [x, y, largeur, hauteur], l'image à partir du sprite
  * ecran : [largeur, hauteur] de la scène pour un niveau en tuiles, null pour des murs
  * nomPython : les noms de cartes sont des variables Python
+ * atelier : vrai si l'éditeur d'images de Scratch est là. Le résultat peut alors avoir
+ *   editer: {nom, neuf}, l'arrière-plan à y ouvrir, et reprise, à redonner pour continuer ensuite
  * aider : le texte d'une case à cocher, pour commencer un projet
  */
-export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans, sprites = [], aider = '', nomPython = false, ecran = null}) => {
+export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans, sprites = [], aider = '', nomPython = false, ecran = null, atelier = false, reprise = null}) => {
   if (ouverte) return null;
   ouverte = true;
   const hote = document.createElement('div');
@@ -349,7 +405,11 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
 
   // --- les matériaux : ceux de la scène, puis les signes de la carte qui n'ont pas d'image
   const materiaux = new Map(), ajouts = [], autres = [];
-  const avecImage = await Promise.all(arrierePlans.map(async a => ({...a, img: await charger(a.image)})));
+  const avecImage = await Promise.all(arrierePlans.map(async a => {
+    const img = await charger(a.image), m = a.mesures;
+    const rogne = img && img.width && m && lire(a.nom) && Math.abs(2 * m.cx - m.largeur) + Math.abs(2 * m.cy - m.hauteur) + Math.abs(m.largeur - m.hauteur) > 1;
+    return {...a, img: rogne ? enCase(img, m, ecran ? taille : COTE) : img};
+  }));
   const commun = avecImage.find(a => a.nom.toLowerCase() === 'mur');
   for (const a of avecImage) {
     const m = lire(a.nom);
@@ -373,7 +433,7 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
   const etats = new Map(); // nom → {rangees: tableau de tableaux, avant: [], apres: [], change}
   const preparer = (nom, rangees, change) => {
     const large = Math.max(1, ...rangees.map(r => r.length));
-    etats.set(nom, {rangees: rangees.map(r => [...r.padEnd(large)].map(c => vide(c) ? PASSAGE : c.toLowerCase())), avant: [], apres: [], change});
+    etats.set(nom, {rangees: rangees.map(r => [...r.padEnd(large)].map(c => vide(c) ? PASSAGE : c.toLowerCase())), avant: [], apres: [], change, touche: false});
     completer(rangees);
   };
   for (const c of cartes) if (c.rangees.length) preparer(c.nom, c.rangees, false);
@@ -390,9 +450,11 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
     }
     preparer(nom, carteVide(signe), true);
   };
+  // Au retour de l'éditeur d'images, tout est comme avant : Défaire marche encore.
+  if (reprise) for (const [nom, c] of reprise.etats) etats.set(nom, {...c, change: false, touche: false});
   if (!etats.has(choisie)) creer(choisie);
   let nomCourant = choisie, carte = etats.get(choisie);
-  let signe = [...materiaux.keys()][0], outil = 'pinceau', curseur = null, clavier = false, cote = 30, deplace = null, survol = null;
+  let signe = reprise && materiaux.has(reprise.signe) ? reprise.signe : [...materiaux.keys()][0], outil = 'pinceau', curseur = null, clavier = false, cote = 30, deplace = null, survol = null;
 
   // Le milieu d'une carte de murs est toujours en x 0, y 0. Un niveau, lui, a
   // son coin en bas à gauche dans celui de l'écran de départ.
@@ -411,7 +473,7 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
   places.forEach(versCase);
   await Promise.all(places.map(async s => { 
     s.img = await charger(s.image);
-    if (ecran && s.img && s.img.width && s.dessin) s.pieds = basDe(s.img) / s.img.height * s.dessin[3] - s.dessin[1];
+    if (ecran && s.img && s.img.width && s.dessin) s.pieds = (visible(s.img) || [0, 0, 0, 0])[3] / s.img.height * s.dessin[3] - s.dessin[1];
   }));
 
   // --- le dessin
@@ -500,6 +562,9 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
       b.setAttribute('aria-pressed', c === signe);
       return b;
     };
+    const m = materiaux.get(signe);
+    $('gestes').hidden = !m || !m.img;
+    $('modifier').hidden = !atelier || !m || !m.fond && !ajouts.some(a => a.signe === signe);
     if (!ecran) return $('palette').replaceChildren(...[[PASSAGE, {nom: 'passage'}], ...materiaux].map(choix));
     $('palette').replaceChildren(choix([PASSAGE, {nom: 'gomme'}]), ...Object.entries(GENRES).flatMap(([genre, aide]) => {
       const siens = [...materiaux].filter(([, m]) => m.genre === genre), h = document.createElement('h2'), petit = document.createElement('small');
@@ -524,11 +589,12 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
 
   // --- les gestes
   const copie = () => carte.rangees.map(r => r.slice());
-  const retenir = () => { carte.avant.push(copie()); carte.apres = []; carte.change = true; if (carte.avant.length > 200) carte.avant.shift(); };
+  const retenir = () => { carte.avant.push(copie()); carte.apres = []; carte.change = carte.touche = true; if (carte.avant.length > 200) carte.avant.shift(); };
   const echanger = (de, vers) => {
     if (!carte[de].length) return;
     carte[vers].push(copie());
     carte.rangees = carte[de].pop();
+    carte.change = carte.touche = true;
     places.forEach(versCase);
     if (curseur && !carte.rangees[curseur[1]]?.[curseur[0]]) curseur = null;
     montrer();
@@ -664,7 +730,7 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
       ajouts.push({signe, toile: m.img});
     }
     m.genre = e.target.value;
-    carte.genres = true;
+    carte.touche = true;
     montrerPalette();
     montrer();
   };
@@ -694,11 +760,124 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
     montrer();
   };
 
+  let dessinerNeuf = null;
+  // --- importer, découper, exporter
+  const ouvrirFichier = async f => {
+    const url = URL.createObjectURL(f), image = await charger(url);
+    URL.revokeObjectURL(url);
+    if (!image) alert(`${f.name} ne s'ouvre pas.`);
+    return image;
+  };
+  const sansFin = f => f.name.replace(/([ _-]*\d+x\d+)?\.\w+$/, '');
+  const importer = async fichiers => {
+    const images = [];
+    for (const f of fichiers) {
+      const image = await ouvrirFichier(f);
+      if (image) images.push([sansFin(f), ecran ? enTuile(image, taille) : enCarre(image)]);
+    }
+    if (images.length === 1) images[0][0] = (prompt(ecran ? 'Le nom de cette tuile :' : 'Le nom de ce matériau :', images[0][0]) || '').trim();
+    prendre(images.filter(([nom]) => nom));
+  };
+  const decouper = async fichier => {
+    const image = await ouvrirFichier(fichier);
+    if (!image) return;
+    const L = image.naturalWidth, H = image.naturalHeight, vue = $('cases'), choisies = new Set();
+    // La plus grande case habituelle qui tombe juste.
+    const dit = fichier.name.match(/(\d+)x\1(?!\d)/); // « tuiles 40x40.png »
+    $('pas').value = dit ? +dit[1] : [128, 64, 48, 40, 32, 24, 18, 16, 8].find(n => L % n === 0 && H % n === 0 && L * H > n * n) || Math.min(L, H);
+    $('nom-planche').value = sansFin(fichier);
+    const entiere = toile(L, H);
+    entiere.getContext('2d').drawImage(image, 0, 0);
+    let pas, colonnes, pleines, k;
+    const tracer = () => {
+      vue.width = L * k; vue.height = H * k;
+      const d = vue.getContext('2d');
+      d.imageSmoothingEnabled = false;
+      d.drawImage(entiere, 0, 0, L * k, H * k);
+      for (const i of pleines) {
+        const x = i % colonnes * pas * k, y = Math.floor(i / colonnes) * pas * k, pris = choisies.has(i);
+        d.fillStyle = 'rgba(20, 14, 24, .45)';
+        if (!pris) d.fillRect(x, y, pas * k, pas * k);
+        d.strokeStyle = pris ? couleurs.prune : 'rgba(255, 255, 255, .7)';
+        d.lineWidth = pris ? 3 : 1;
+        d.strokeRect(x + 1.5, y + 1.5, pas * k - 3, pas * k - 3);
+      }
+      const place = SIGNES.length - materiaux.size;
+      $('compte').textContent = choisies.size > place ? `${choisies.size} cases choisies, mais il reste ${place} places.` : `${choisies.size} sur ${pleines.length} choisies. Clique sur les cases à garder.`;
+      $('garder').disabled = !choisies.size || choisies.size > place;
+      $('toutes').textContent = choisies.size === pleines.length ? 'Ne rien choisir' : 'Tout choisir';
+    };
+    const morceau = i => {
+      const t = toile(pas, pas);
+      t.getContext('2d').drawImage(entiere, -(i % colonnes) * pas, -Math.floor(i / colonnes) * pas);
+      return t;
+    };
+    const compter = () => {
+      pas = Math.min(L, H, Math.max(4, Math.round(+$('pas').value) || 4));
+      colonnes = Math.floor(L / pas);
+      k = Math.max(1, Math.min(4, Math.round(36 / pas)), Math.min(4, Math.floor(700 / L)));
+      const nombre = colonnes * Math.floor(H / pas);
+      pleines = Array.from({length: Math.min(nombre, 2000)}, (_, i) => i).filter(i => visible(morceau(i)));
+      choisies.clear();
+      if (pleines.length <= SIGNES.length - materiaux.size) pleines.forEach(i => choisies.add(i));
+      tracer();
+    };
+    $('pas').onchange = compter;
+    vue.onclick = e => {
+      const c = vue.getBoundingClientRect(), i = Math.floor((e.clientY - c.top) / k / pas) * colonnes + Math.floor((e.clientX - c.left) / k / pas);
+      if (!pleines.includes(i)) return;
+      if (!choisies.delete(i)) choisies.add(i);
+      tracer();
+    };
+    $('toutes').onclick = () => {
+      const tout = choisies.size < pleines.length;
+      choisies.clear();
+      if (tout) pleines.forEach(i => choisies.add(i));
+      tracer();
+    };
+    $('laisser').onclick = () => $('planche').close();
+    $('garder').onclick = () => {
+      const nom = $('nom-planche').value.trim() || 'case', liste = [...choisies].sort((a, b) => a - b);
+      $('planche').close();
+      prendre(liste.map((i, n) => [liste.length > 1 ? `${nom} ${n + 1}` : nom, ecran ? enTuile(morceau(i), taille) : enCarre(morceau(i))]));
+    };
+    compter();
+    $('planche').showModal();
+  };
+  const telecharger = async (t, nom) => {
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([await enPng(t)], {type: 'image/png'}));
+    a.href = url;
+    a.download = `${nom.replace(/[\\/:*?"<>|]+/g, '_')}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const cotePng = ecran ? taille : COTE;
+  const enToile = img => {
+    const t = toile(cotePng, cotePng), d = t.getContext('2d');
+    d.imageSmoothingEnabled = img.width > cotePng;
+    d.imageSmoothingQuality = 'high';
+    d.drawImage(img, 0, 0, cotePng, cotePng);
+    return t;
+  };
+  $('exporter').onclick = () => { const m = materiaux.get(signe); telecharger(enToile(m.img), m.nom); };
+  // Une planche que « Découper une planche » sait relire.
+  const exporterTout = () => {
+    const images = [...materiaux.values()].filter(m => m.img && m.img.width).map(m => m.img);
+    if (!images.length) return;
+    const c = cotePng, large = Math.min(8, images.length), t = toile(large * c, Math.ceil(images.length / large) * c), d = t.getContext('2d');
+    images.forEach((i, n) => d.drawImage(enToile(i), n % large * c, Math.floor(n / large) * c));
+    telecharger(t, `${ecran ? 'tuiles' : 'murs'} ${c}x${c}`);
+  };
+
   // --- ajouter un matériau
-  const prendre = (nom, t, genre) => {
-    const s = ajouter(nom, t, genre);
-    if (!s) return alert(`${ecran ? 'Ce niveau' : 'Cette carte'} a déjà tous les matériaux possibles.`);
-    signe = s;
+  const prendre = images => {
+    if (!images.length) return;
+    carte.touche = true;
+    for (const [nom, t, genre] of images) {
+      const s = ajouter(nom, t, genre);
+      if (!s) { alert(`${ecran ? 'Ce niveau' : 'Cette carte'} a déjà toutes les images possibles.`); break; }
+      signe = s;
+    }
     $('ajouter').click();
     montrerPalette();
     $('palette').querySelector('[aria-pressed=true]').scrollIntoView({block: 'nearest'});
@@ -709,21 +888,22 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
     $('ajouter').setAttribute('aria-expanded', ouvre);
     if (!ouvre) return;
     const pris = new Set([...materiaux.values()].map(m => m.nom));
-    const fichier = document.createElement('label'), champ = document.createElement('input');
-    fichier.className = 'bouton';
-    Object.assign(champ, {type: 'file', accept: 'image/*'});
-    champ.onchange = async () => {
-      const f = champ.files[0], url = f && URL.createObjectURL(f), image = url && await charger(url);
-      if (url) URL.revokeObjectURL(url);
-      if (!image) return f && alert('Cette image ne s\'ouvre pas.');
-      const nom = (prompt(ecran ? 'Le nom de cette tuile :' : 'Le nom de ce matériau :', f.name.replace(/\.\w+$/, '')) || '').trim();
-      if (nom) prendre(nom, ecran ? enTuile(image, taille) : enCarre(image));
+    const choisir = (texte, multiple, faire) => {
+      const fichier = document.createElement('label'), champ = document.createElement('input');
+      fichier.className = 'bouton';
+      Object.assign(champ, {type: 'file', accept: 'image/*', multiple});
+      champ.onchange = () => faire([...champ.files]);
+      fichier.append(texte, champ);
+      return fichier;
     };
-    fichier.append('Mon image…', champ);
+    const geste = (texte, action) => Object.assign(document.createElement('button'), {className: 'bouton', textContent: texte, onclick: action});
     $('choix').replaceChildren(
-      ...(ecran ? Object.keys(TUILES).filter(n => !pris.has(n)).map(n => { const t = tuileFournie(n, taille); return bouton('', n, t, () => prendre(n, t, TUILES[n][0])); }) : []),
-      ...(ecran ? [] : Object.keys(MATERIAUX)).filter(n => !pris.has(n)).map(n => { const t = fourni(n); return bouton('', n, t, () => prendre(n, t)); }),
-      ...autres.filter(a => !pris.has(a.nom) && (ecran ? basDe(a.toile) : opaque(a.toile))).map(a => bouton('', a.nom, a.toile, () => prendre(a.nom, a.toile))), fichier);
+      ...(ecran ? Object.keys(TUILES).filter(n => !pris.has(n)).map(n => { const t = tuileFournie(n, taille); return bouton('', n, t, () => prendre([[n, t, TUILES[n][0]]])); }) : []),
+      ...(ecran ? [] : Object.keys(MATERIAUX)).filter(n => !pris.has(n)).map(n => { const t = fourni(n); return bouton('', n, t, () => prendre([[n, t]])); }),
+      ...autres.filter(a => !pris.has(a.nom) && (ecran ? visible(a.toile) : opaque(a.toile))).map(a => bouton('', a.nom, a.toile, () => prendre([[a.nom, a.toile]]))),
+      ...(atelier ? [geste(ecran ? 'Dessiner une tuile…' : 'Dessiner un mur…', dessinerNeuf)] : []),
+      choisir('Importer des images…', true, importer), choisir('Découper une planche…', false, ([f]) => f && decouper(f)),
+      geste('Exporter tout en une planche', exporterTout));
     $('choix').scrollIntoView({block: 'nearest'});
   };
 
@@ -754,7 +934,7 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
       oui(resultat);
     };
     const annuler = () => {
-      if ([...etats.values()].some(c => c.avant.length || c.genres) && !confirm('Fermer sans garder les changements ?')) return;
+      if ([...etats.values()].some(c => c.touche) && !confirm('Fermer sans garder les changements ?')) return;
       fermer(null);
     };
     // L'éditeur derrière ne doit pas recevoir les touches tapées ici.
@@ -767,13 +947,27 @@ export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans,
       if (t === 's') { e.preventDefault(); $('termine').click(); }
     });
     const nomDuFond = s => { const {nom, genre, fond} = materiaux.get(s); return ecran ? `tuile ${s} ${genre}${nom === fond ? '' : ` ${nom}`}` : `mur ${s} ${nom}`; };
+    $('planche').addEventListener('cancel', e => e.stopPropagation());
     $('annuler').onclick = annuler;
-    $('termine').onclick = async () => fermer({
+    const terminer = async editer => fermer({
       cartes: Object.fromEntries([...etats].filter(([, c]) => c.change).map(([n, c]) => [n, c.rangees.map(r => r.join(''))])),
       ajouts: await Promise.all(ajouts.map(async ({signe: s, toile: t}) => ({signe: s, nom: nomDuFond(s), png: await enPng(t), largeur: t.width, hauteur: t.height}))),
       renoms: ecran ? [...materiaux].filter(([s, m]) => m.fond && lireTuile(m.fond).genre !== m.genre).map(([s, m]) => ({nom: m.fond, nouveau: nomDuFond(s)})) : [],
       sprites: places.filter(s => s.bouge).map(({id, x, y}) => ({id, x, y})),
-      aider: !!aider && $('aider').firstElementChild.checked
+      aider: !editer && !!aider && $('aider').firstElementChild.checked,
+      ...(editer && {editer: {nom: nomDuFond(editer.signe), neuf: editer.neuf},
+        reprise: {etats, choisie: nomCourant, signe: editer.signe, aider: $('aider').firstElementChild.checked, defile: plan.parentElement.scrollLeft}})
     });
+    $('termine').onclick = () => terminer();
+    $('modifier').onclick = () => terminer({signe, neuf: false});
+    dessinerNeuf = () => {
+      const nom = (prompt(ecran ? 'Le nom de la nouvelle tuile :' : 'Le nom du nouveau mur :', ecran ? 'ma tuile' : 'mon mur') || '').trim();
+      const s = nom && ajouter(nom, toile(1, 1));
+      if (s) terminer({signe: s, neuf: true});
+    };
+    if (reprise) {
+      $('aider').firstElementChild.checked = reprise.aider;
+      plan.parentElement.scrollLeft = reprise.defile;
+    }
   });
 };

@@ -27,7 +27,8 @@ def fabriquer(chemin):
     fond = pygame.Surface((320, 240), pygame.SRCALPHA)
     fond.fill((200, 220, 255))
     p.cible("Stage", [p.costume("ciel", (png(fond), 160, 120)), p.costume("tuile # solide herbe", tuile((40, 160, 60))),
-                      p.costume("tuile = plateforme planche", tuile((150, 100, 50), 8)), p.costume("tuile m", tuile((90, 90, 90), 64, 64)),
+                      p.costume("tuile = plateforme planche", (rectangle(32, 8, (150, 100, 50))[0], 16, 16)),  # rognée, comme après une retouche
+                      p.costume("tuile m", tuile((90, 90, 90), 64, 64)),
                       p.costume("tuile f décor fleur", tuile((250, 120, 180), 16)),
                       p.costume("tuile c décor", tuile((255, 255, 255, 128)))],
             variables={"images": 0}, listes={"notes": [], "niveau": NIVEAU}).script(

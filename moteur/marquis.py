@@ -1750,7 +1750,16 @@ class Decor:
     def _image(self, c):
         t = self.taille
         if c in self._tuiles:
-            source = self._tuiles[c][2].image
+            costume = self._tuiles[c][2]
+            source, (l, h), (cx, cy) = costume.image, costume.taille, costume.centre
+            # Retouchée dans Scratch, une tuile peut être rognée; son centre reste
+            # au milieu de la case.
+            cote = 2 * max(cx, cy, l - cx, h - cy)
+            if abs(l - cote) + abs(h - cote) > 1:
+                k, vue = t / cote, pygame.Surface((t, t), pygame.SRCALPHA)
+                image, x, y = costume._tourner(source, 100 * k, 90, False)
+                vue.blit(image, (arrondir(t / 2 - x), arrondir(t / 2 - y)))
+                return vue
             if source.get_size() == (t, t):
                 return source
             reduire = t < source.get_width() and t < source.get_height()

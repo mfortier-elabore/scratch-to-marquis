@@ -39,7 +39,8 @@ export const arrierePlans = code => {
   if (!m) return null;
   const debut = classe.index + m.index + 'costumes = ['.length;
   return {debut, fin: debut + m[1].length,
-    liste: [...m[1].matchAll(/Costume\(\s*"([^"]*)"\s*,\s*"([^"]*)"/g)].map(c => ({nom: c[1], fichier: c[2]}))};
+    liste: [...m[1].matchAll(/Costume\(\s*"([^"]*)"\s*,\s*"([^"]*)"(?:\s*,\s*centre=\(([-\d.]+), ([-\d.]+)\))?(?:\s*,\s*echelle=([\d.]+))?/g)]
+      .map(c => ({nom: c[1], fichier: c[2], centre: [Number(c[3]) || 0, Number(c[4]) || 0], echelle: Number(c[5]) || 1}))};
 };
 
 const NOMBRE = '-?\\d+(?:\\.\\d+)?';

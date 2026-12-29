@@ -77,6 +77,7 @@ Pour un jeu de plateformes, ou un jeu vu d'en haut avec des murs :
 
 - **Dessiner un niveau**, dans les blocs Marquis, ouvre une grille à peindre au clic, avec des tuiles fournies ou des images à soi. La première fois, elle peut ajouter le ciel et les blocs pour courir et sauter. Un double-clic sur « poser le niveau » la rouvre, tout comme le lien « Dessiner le niveau » dans l'éditeur Python.
 - Une tuile est solide, une plateforme (on y monte par-dessous) ou du décor (on passe devant).
+- **Modifier** ouvre la tuile dans l'éditeur d'images de Scratch, et « Ajouter une tuile » permet d'en dessiner une, d'importer des images ou de découper une planche. **Exporter** donne l'image PNG d'une tuile; « Exporter tout en une planche » les met dans une image que « Découper une planche » sait relire. La carte des murs 3D a les mêmes boutons. L'éditeur Python les a aussi, sauf l'éditeur d'images.
 - Un sprite glissé sur la grille change aussi son premier « aller à x y » du drapeau vert : il commence là où on l'a mis.
 - L'écran de départ est le coin en bas à gauche du niveau, avec les x et y habituels de Scratch. Le niveau s'allonge vers la droite et vers le haut sans rien déplacer, et la caméra n'en sort pas.
 - Le niveau est une liste ordinaire de rangées, et l'image de la tuile 1 est l'arrière-plan « tuile 1 solide herbe »; la grille s'occupe de ces noms.

@@ -277,6 +277,11 @@
     }
   };
 
+  // En pas : l'éditeur d'images de Scratch met deux pixels par pas.
+  const mesures = c => {
+    const k = c.bitmapResolution || 1;
+    return {largeur: c.size[0] / k, hauteur: c.size[1] / k, cx: c.rotationCenterX / k, cy: c.rotationCenterY / k};
+  };
   const imageDeTuile = c => {
     const m = decor.tuiles.get(c), s = m && runtime.renderer._allSkins[m.costume.skinId]._silhouette;
     if (!s) return null;
@@ -284,7 +289,15 @@
     if (!s._colorData) return null;
     const toile = Object.assign(document.createElement('canvas'), {width: s._width, height: s._height});
     toile.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s._colorData), s._width, s._height), 0, 0);
-    return toile;
+    // Retouchée dans Scratch, une tuile peut être rognée; son centre reste au
+    // milieu de la case.
+    const {largeur: l, hauteur: h, cx, cy} = mesures(m.costume), cote = 2 * Math.max(cx, cy, l - cx, h - cy);
+    if (Math.abs(l - cote) + Math.abs(h - cote) <= 1) return toile;
+    const t = decor.taille, k = t / cote, vue = Object.assign(document.createElement('canvas'), {width: t, height: t}), d = vue.getContext('2d');
+    d.imageSmoothingEnabled = toile.width > l * k;
+    d.imageSmoothingQuality = 'high';
+    d.drawImage(toile, Math.round(t / 2 - cx * k), Math.round(t / 2 - cy * k), Math.max(1, Math.round(l * k)), Math.max(1, Math.round(h * k)));
+    return vue;
   };
   // En morceaux : une carte graphique refuse les images trop larges.
   const dessinerDecor = (colonnes, t) => {
@@ -564,12 +577,12 @@
 
   // Ce qu'on voit d'un sprite, à partir de sa position.
   const allure = c => {
-    const costume = c.getCostumes()[c.currentCostume], k = c.size / 100 / (costume.bitmapResolution || 1);
+    const costume = c.getCostumes()[c.currentCostume], {largeur, hauteur, cx, cy} = mesures(costume), k = c.size / 100;
     return {id: c.id, nom: c.getName(), x: depart(c)[0], y: depart(c)[1], image: costume.asset.encodeDataURI(),
-      dessin: [-costume.rotationCenterX * k, costume.rotationCenterY * k, costume.size[0] * k, costume.size[1] * k]};
+      dessin: [-cx * k, cy * k, largeur * k, hauteur * k]};
   };
 
-  const ouvrirCarte = async (nomVoulu, niveau) => {
+  const ouvrirCarte = async (nomVoulu, niveau, reprise = null) => {
     const {dessinerCarte, estUneCarte, horizon, ciel} = await import(new URL('../web/carte.mjs', location.href).href);
     const scene = runtime.getTargetForStage(), opcode = niveau ? POSER.niveau : POSER.murs;
     const noms = o => new Set(blocsMurs(o).map(m => m.bloc.fields.LISTE.value));
@@ -588,7 +601,8 @@
     const image = c => c.asset.encodeDataURI();
     const resultat = await dessinerCarte({
       cartes: listes.map(v => ({nom: v.name, rangees: rangees(v)})), choisie, taille,
-      arrierePlans: scene.getCostumes().map(c => ({nom: c.name, image: image(c)})),
+      arrierePlans: scene.getCostumes().map(c => ({nom: c.name, image: image(c), mesures: mesures(c)})),
+      atelier: !!window.ReduxStore, reprise,
       sprites: runtime.targets.filter(c => c.isOriginal && !c.isStage).map(allure),
       ecran: niveau ? [runtime.stageWidth, runtime.stageHeight] : null,
       aider: !debute ? '' : niveau ? 'Pour commencer : ajouter le ciel et les blocs pour courir et sauter' :
@@ -607,6 +621,7 @@
     }
     for (const {nom, nouveau} of resultat.renoms) scene.renameCostume(scene.getCostumes().findIndex(c => c.name === nom), nouveau);
     for (const a of resultat.ajouts) await ajouterImage(scene, a.nom, a);
+    if (resultat.reprise) choisie = resultat.reprise.choisie;
     const carte = () => rangees(listesVues().find(v => v.name === choisie));
     if (niveau) { // on voit tout de suite le résultat sur la scène
       preparerCamera(scene);
@@ -640,8 +655,78 @@
     vm.emitTargetsUpdate();
     runtime.emitProjectChanged();
     runtime.requestRedraw();
+    if (resultat.editer) await ouvrirAtelier(resultat.editer, niveau, taille, resultat.reprise);
   };
-  const montrerCarte = (nom, niveau) => ouvrirCarte(nom, niveau).catch(e => {
+
+  // L'éditeur d'images de Scratch, avec un bouton pour revenir à la carte. La
+  // carte est déjà rangée dans le projet : rien à perdre en chemin.
+  const onglet = n => window.ReduxStore.dispatch({type: 'scratch-gui/navigation/ACTIVATE_TAB', activeTabIndex: n});
+  const pause = ms => new Promise(oui => setTimeout(oui, ms));
+  const remplacerImage = async (costume, toile, resolution) => {
+    const avant = costume.asset, {width: l, height: h} = toile;
+    vm._updateBitmap(costume, toile.getContext('2d').getImageData(0, 0, l, h), l / 2, h / 2, resolution);
+    for (let i = 0; i < 100 && costume.asset === avant; i++) await pause(20);
+  };
+  let barre = null;
+  const fermerBarre = () => { if (barre) barre.remove(); barre = null; };
+  runtime.on('RUNTIME_DISPOSED', fermerBarre);
+  const ouvrirAtelier = async ({nom, neuf}, niveau, taille, reprise) => {
+    fermerBarre();
+    const scene = runtime.getTargetForStage(), costume = scene.getCostumes().find(c => c.name === nom);
+    const cible = vm.editingTarget.id, fond = scene.getCostumes()[scene.currentCostume];
+    // Scratch dessine à deux pixels par pas.
+    const image = new Image();
+    image.src = costume.asset.encodeDataURI();
+    await image.decode();
+    const {largeur, hauteur, cx, cy} = mesures(costume);
+    const cote = neuf ? niveau ? taille : 64 : Math.round(2 * Math.max(cx, cy, largeur - cx, hauteur - cy));
+    if (!neuf && (costume.bitmapResolution || 1) === 1) {
+      const t = Object.assign(document.createElement('canvas'), {width: 2 * cote, height: 2 * cote}), d = t.getContext('2d');
+      d.imageSmoothingEnabled = false;
+      d.drawImage(image, cote - 2 * cx, cote - 2 * cy, 2 * largeur, 2 * hauteur);
+      await remplacerImage(costume, t, 2);
+    }
+    onglet(0);
+    vm.setEditingTarget(scene.id);
+    scene.setCostume(scene.getCostumes().indexOf(costume));
+    vm.emitTargetsUpdate();
+    onglet(1);
+
+    const quoi = niveau ? 'au niveau' : 'à la carte', court = nom.replace(/^\S+ \S+ (solide |plateforme |décor )?/, '');
+    barre = document.createElement('div');
+    barre.setAttribute('role', 'region');
+    barre.setAttribute('aria-label', 'Dessin d\'une case');
+    barre.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:500;display:flex;gap:14px;align-items:center;max-width:min(94vw,460px);padding:10px 12px 10px 18px;border-radius:12px;background:#2a2130;color:#fff;font:15px/1.35 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+    const mots = document.createElement('span'), bouton = document.createElement('button');
+    mots.textContent = neuf ? `Dessine « ${court} » à la grandeur que tu veux : elle remplira la case.` : `Tu modifies « ${court} ». Ce qui dépasse de la case sera coupé.`;
+    bouton.textContent = `Revenir ${quoi}`;
+    bouton.style.cssText = 'font:inherit;font-weight:600;padding:8px 16px;border:0;border-radius:8px;background:#f0c8e4;color:#2a2130;cursor:pointer;white-space:nowrap';
+    barre.append(mots, bouton);
+    document.body.append(barre);
+    bouton.addEventListener('click', async () => {
+      bouton.disabled = true;
+      onglet(0); // l'éditeur d'images range ce qui était en cours
+      await pause(300);
+      try {
+        const {cadrer} = await import(new URL('../web/carte.mjs', location.href).href);
+        const encore = scene.getCostumes().includes(costume);
+        if (encore) {
+          const t = await cadrer(costume.asset.encodeDataURI(), mesures(costume), cote, {neuf, mur: !niveau});
+          if (t) await remplacerImage(costume, t, 1);
+          else if (neuf) scene.deleteCostume(scene.getCostumes().indexOf(costume));
+          // Un autre nom est permis, mais la carte a besoin du début.
+          const debut = nom.match(/^\S+ \S+( (solide|plateforme|décor)(?= |$))?/)[0];
+          if (t && !costume.name.startsWith(debut)) scene.renameCostume(scene.getCostumes().indexOf(costume), `${debut} ${costume.name}`);
+        }
+        const f = scene.getCostumes().indexOf(fond);
+        if (f >= 0) scene.setCostume(f);
+        if (runtime.getTargetById(cible)) vm.setEditingTarget(cible);
+        vm.emitTargetsUpdate();
+      } finally { fermerBarre(); }
+      montrerCarte(reprise.choisie, niveau, reprise);
+    });
+  };
+  const montrerCarte = (nom, niveau, reprise) => ouvrirCarte(nom, niveau, reprise).catch(e => {
     console.error(e);
     alert(`${niveau ? 'Le niveau' : 'La carte'} ne s'ouvre pas : ` + e.message);
   });

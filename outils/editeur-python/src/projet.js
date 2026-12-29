@@ -121,11 +121,15 @@ const dessiner = async (nom, niveau = false) => {
     return {id: s.id, nom: s.nom, x: s.x, y: s.y, image: adresse,
       dessin: [-s.centre[0] * s.taille / 100, s.centre[1] * s.taille / 100, l * k, h * k]};
   }));
+  const fonds = await Promise.all((fond ? fond.liste : []).map(async ({nom: n, fichier, centre: [cx, cy], echelle}) => {
+    const adresse = image(fichier), [l, h] = await mesurer(adresse);
+    return {nom: n, image: adresse, mesures: {largeur: l / echelle, hauteur: h / echelle, cx, cy}};
+  }));
   const resultat = await dessinerCarte({
     ecran: niveau ? ecranDe(avant) : null, sprites: surLaCarte,
     cartes: cartes.map(({nom: n, rangees}) => ({nom: n, rangees})), choisie,
     taille: (murs.find(m => m.nom === choisie) || murs[0] || {}).taille, nomPython: true,
-    arrierePlans: (fond ? fond.liste : []).map(c => ({nom: c.nom, image: image(c.fichier)}))
+    arrierePlans: fonds
   });
   adresses.forEach(a => URL.revokeObjectURL(a));
   if (!resultat) return;
