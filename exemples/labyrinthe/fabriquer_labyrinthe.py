@@ -45,7 +45,7 @@ def cloner(): return B("control_create_clone_of", CLONE_OPTION=Menu("control_cre
 
 def places(lettre):
     """Le centre des cases marquées de cette lettre."""
-    return [((c + 0.5 - len(PLAN[0]) / 2) * CASE, (len(PLAN) / 2 - l - 0.5) * CASE)
+    return [(int((c + 0.5 - len(PLAN[0]) / 2) * CASE), int((len(PLAN) / 2 - l - 0.5) * CASE))
             for l, ligne in enumerate(PLAN) for c, x in enumerate(ligne) if x == lettre]
 
 
@@ -104,8 +104,8 @@ def fabriquer(chemin):
     p = Projet()
     cristaux, fantomes, (depart,) = places("C"), places("F"), places("J")
     lignes = ["".join(c if c in "12" else " " for c in l) for l in PLAN]
-    scene = p.cible("Stage", [p.costume("horizon", horizon()), p.costume("mur 1", mur((150, 82, 66), (70, 48, 44))),
-                              p.costume("mur 2", mur((110, 116, 128), (58, 60, 70), (70, 120, 60)))],
+    scene = p.cible("Stage", [p.costume("horizon", horizon()), p.costume("mur 1 brique", mur((150, 82, 66), (70, 48, 44))),
+                              p.costume("mur 2 pierre moussue", mur((110, 116, 128), (58, 60, 70), (70, 120, 60)))],
                     variables={"cristaux": 0},
                     listes={"labyrinthe": lignes, "cristal x": [v[0] for v in cristaux], "cristal y": [v[1] for v in cristaux],
                             "fantôme x": [v[0] for v in fantomes], "fantôme y": [v[1] for v in fantomes]})

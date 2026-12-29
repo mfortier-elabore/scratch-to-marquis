@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import types
 import time
 import unittest
 
@@ -187,6 +188,15 @@ class VueEn3D(unittest.TestCase):
         self.assertFalse(self.ouvert.voit_la_cible())
         jeu.vue3d.arreter()
         self.assertTrue(self.ouvert.voit_la_cible())
+
+    def test_le_nom_de_l_image_d_un_mur(self):
+        """« mur 1 brique » habille les murs 1, « mur » tous ceux qui n'ont pas d'image."""
+        jeu = self.ouvert.jeu
+        fond = jeu.sprites[0].costumes[0]
+        jeu.sprites[0].costumes = [types.SimpleNamespace(nom=n, image=pygame.Surface((l, 4)))
+                                   for n, l in (("ciel et sol", 1), ("Mur 1 brique", 2), ("mur 2", 3), ("mur 10 bois", 5), ("mur", 7))]
+        self.assertEqual([jeu.vue3d._texture(m).get_width() for m in "123"], [2, 3, 7])
+        jeu.sprites[0].costumes = [fond]
 
     def tearDown(self): marquis.fermer()
 

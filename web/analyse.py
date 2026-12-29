@@ -91,7 +91,7 @@ AIDE = {
         ("jeu.camera.x", "le point du monde au centre de l'écran"),
     ],
     "Vue en 3D": [
-        ("jeu.vue3d.murs(${1:jeu.labyrinthe}, ${2:40})", "bâtit les murs d'une liste de lignes : 1 à 9 = un mur, espace = un passage"),
+        ("jeu.vue3d.murs(${1:jeu.labyrinthe}, ${2:40})", "bâtit les murs d'une carte; clique sur « Dessiner la carte » au-dessus pour la peindre"),
         ("jeu.vue3d.voir(self)", "montre le jeu par les yeux de ce sprite"),
         ("jeu.vue3d.arreter()", "revient à la vue d'en haut"),
         ("jeu.vue3d.marcher(self, ${1:3})", "avance sans traverser les murs; ajoute \"arrière\", \"gauche\" ou \"droite\" pour l'autre côté"),

@@ -282,15 +282,167 @@
     }
   };
 
+  // ----------------------------------------------------------- carte des murs
+  // La fenêtre est dans web/carte.mjs; ici, on lui donne le projet et on y
+  // range ce qu'elle rend. La carte reste une liste ordinaire.
+  const blocsMurs = () => runtime.targets.filter(c => c.isOriginal).flatMap(c =>
+    Object.values(c.blocks._blocks).filter(b => b.opcode === 'marquis_3dMurs').map(bloc => ({bloc, cible: c})));
+  const listesVues = () => [runtime.getTargetForStage(), vm.editingTarget].filter((c, i, t) => c && t.indexOf(c) === i)
+    .flatMap(c => Object.values(c.variables).filter(v => v.type === 'list'));
+
+  const ajouterImage = async (cible, nom, {png, largeur, hauteur}, montrer) => {
+    const stockage = runtime.storage, avant = cible.currentCostume;
+    const asset = stockage.createAsset(stockage.AssetType.ImageBitmap, stockage.DataFormat.PNG, png, null, true);
+    const md5 = asset.assetId + '.png';
+    await vm.addCostume(md5, {name: nom, md5, asset, dataFormat: 'png', bitmapResolution: 1,
+      rotationCenterX: largeur / 2, rotationCenterY: hauteur / 2}, cible.id);
+    if (!montrer) cible.setCostume(avant); // Scratch montre toujours le dernier ajouté
+  };
+
+  // De quoi se promener dans une première carte, en blocs ordinaires.
+  const blocsDuDepart = (nomListe, x, y, direction) => {
+    const blocs = [];
+    const bloc = (opcode, inputs = {}, fields = {}, reste = {}) => {
+      const b = {id: `d${blocs.length}`, opcode, inputs: {}, fields: {}, next: null, parent: null, topLevel: false, shadow: false, ...reste};
+      blocs.push(b);
+      for (const [name, value] of Object.entries(fields)) b.fields[name] = {name, value: String(value)};
+      for (const [name, v] of Object.entries(inputs)) {
+        const dedans = typeof v === 'number' ?
+          bloc(name === 'DIRECTION' ? 'math_angle' : 'math_number', {}, {NUM: v}, {shadow: true}) : v;
+        dedans.parent = b.id;
+        b.inputs[name] = {name, block: dedans.id, shadow: dedans.shadow ? dedans.id : null};
+      }
+      return b;
+    };
+    const suite = liste => {
+      liste.forEach((b, i) => { if (i) { b.parent = liste[i - 1].id; liste[i - 1].next = b.id; } });
+      return liste[0];
+    };
+    const si = (bouton, faire) => bloc('control_if', {CONDITION: bloc('marquis_appuie', {}, {J: 1, B: bouton}), SUBSTACK: faire});
+    suite([
+      bloc('event_whenflagclicked', {}, {}, {topLevel: true, x: 40, y: 40}),
+      bloc('motion_gotoxy', {X: x, Y: y}),
+      bloc('motion_pointindirection', {DIRECTION: direction}),
+      bloc('marquis_3dMurs', {TAILLE: 40}, {LISTE: nomListe}),
+      bloc('marquis_3dVoir'),
+      bloc('control_forever', {SUBSTACK: suite([
+        si('gauche', bloc('motion_turnleft', {DEGREES: 4})),
+        si('droite', bloc('motion_turnright', {DEGREES: 4})),
+        si('haut', bloc('marquis_3dMarcher', {PAS: 3}, {COTE: 'l\'avant'})),
+        si('bas', bloc('marquis_3dMarcher', {PAS: 2}, {COTE: 'l\'arrière'}))
+      ])})
+    ]);
+    return blocs;
+  };
+
+  // La direction où l'on voit le plus loin, pour ne pas commencer le nez au mur.
+  const versLePassage = (rangees, x, y) => {
+    const colonne = Math.floor(x + rangees[0].length / 2), ligne = Math.floor(rangees.length / 2 - y);
+    const loin = ([, dc, dl]) => {
+      let n = 1;
+      while ((rangees[ligne + dl * n] || '')[colonne + dc * n] === ' ') n++;
+      return n;
+    };
+    return [[90, 1, 0], [180, 0, 1], [-90, -1, 0], [0, 0, -1]].reduce((a, b) => (loin(b) > loin(a) ? b : a))[0];
+  };
+
+  const ouvrirCarte = async nomVoulu => {
+    const {dessinerCarte, estUneCarte, horizon} = await import(new URL('../web/carte.mjs', location.href).href);
+    const scene = runtime.getTargetForStage(), murs = blocsMurs(), utiles = new Set(murs.map(m => m.bloc.fields.LISTE.value));
+    const rangees = v => v.value.map(String);
+    const toutes = listesVues(), listes = toutes.filter(v => utiles.has(v.name) || v.name === nomVoulu || estUneCarte(rangees(v)));
+    let choisie = nomVoulu || (listes[0] || {}).name;
+    for (let i = 1; !choisie; i++) {
+      const nom = i > 1 ? `carte ${i}` : 'carte';
+      if (!toutes.some(v => v.name === nom)) choisie = nom;
+    }
+    const mur = murs.find(m => m.bloc.fields.LISTE.value === choisie) || murs[0];
+    const cote = mur && mur.cible.blocks.getBlock(mur.bloc.inputs.TAILLE.block);
+    const taille = cote && cote.fields.NUM ? Math.max(1, nombre(cote.fields.NUM.value)) : 40;
+    const debute = !runtime.targets.some(c => Object.values(c.blocks._blocks).some(b => b.opcode.startsWith('marquis_3d')));
+    const image = c => c.asset.encodeDataURI();
+    const resultat = await dessinerCarte({
+      cartes: listes.map(v => ({nom: v.name, rangees: rangees(v)})), choisie, taille,
+      arrierePlans: scene.getCostumes().map(c => ({nom: c.name, image: image(c)})),
+      sprites: runtime.targets.filter(c => c.isOriginal && !c.isStage).map(c =>
+        ({id: c.id, nom: c.getName(), x: c.x, y: c.y, image: image(c.getCostumes()[c.currentCostume])})),
+      aider: debute ? 'Pour commencer : ajouter le ciel, le sol et les blocs pour s\'y promener' : ''
+    });
+    if (!resultat) return;
+    for (const [nom, valeurs] of Object.entries(resultat.cartes)) {
+      let v = listesVues().find(l => l.name === nom);
+      if (!v) {
+        const id = `carte-${Date.now().toString(36)}-${Object.keys(scene.variables).length}`;
+        scene.createVariable(id, nom, 'list');
+        v = scene.variables[id];
+      }
+      v.value = valeurs;
+      v._monitorUpToDate = false;
+    }
+    for (const a of resultat.ajouts) await ajouterImage(scene, a.nom, a);
+    for (const s of resultat.sprites) {
+      const c = runtime.getTargetById(s.id);
+      if (c) c.setXY(s.x, s.y, true);
+    }
+    if (resultat.aider) {
+      const heros = vm.editingTarget && !vm.editingTarget.isStage ? vm.editingTarget : runtime.targets.find(c => c.isOriginal && !c.isStage);
+      // Un ciel seulement si la scène est encore vide.
+      if (scene.getCostumes().filter(c => !/^mur( |$)/i.test(c.name)).length < 2) {
+        await ajouterImage(scene, 'ciel et sol', await horizon(runtime.stageWidth, runtime.stageHeight), true);
+      }
+      if (heros) {
+        await vm.shareBlocksToTarget(blocsDuDepart(choisie, heros.x, heros.y, versLePassage(resultat.cartes[choisie] || rangees(listes.find(v => v.name === choisie)), heros.x / 40, heros.y / 40)), heros.id);
+        vm.setEditingTarget(heros.id);
+      }
+    }
+    vm.refreshWorkspace();
+    vm.emitTargetsUpdate();
+    runtime.emitProjectChanged();
+    runtime.requestRedraw();
+  };
+  const montrerCarte = nom => ouvrirCarte(nom).catch(e => {
+    console.error(e);
+    alert('La carte ne s\'ouvre pas : ' + e.message);
+  });
+
+  // Un double-clic sur « bâtir les murs », ou son menu du clic droit, ouvre la carte.
+  const brancherBlocs = () => {
+    const SB = window.ScratchBlocks;
+    if (!SB || SB.marquisCarte) return;
+    SB.marquisCarte = true;
+    const deLaCarte = b => b && b.type === 'marquis_3dMurs' && !b.isInFlyout;
+    let dernier = null, instant = 0;
+    const cliquer = SB.Gesture.prototype.doBlockClick_;
+    SB.Gesture.prototype.doBlockClick_ = function () {
+      const b = this.startBlock_;
+      if (!deLaCarte(b)) return cliquer.call(this);
+      const deuxieme = dernier === b.id && Date.now() - instant < 500;
+      dernier = deuxieme ? null : b.id;
+      instant = Date.now();
+      return deuxieme ? montrerCarte(b.getFieldValue('LISTE')) : cliquer.call(this);
+    };
+    const menu = SB.BlockSvg.prototype.showContextMenu_;
+    SB.BlockSvg.prototype.showContextMenu_ = function (e) {
+      if (deLaCarte(this)) {
+        this.customContextMenu = options => options.unshift(
+          {text: 'Dessiner la carte…', enabled: true, callback: () => montrerCarte(this.getFieldValue('LISTE'))});
+      }
+      return menu.call(this, e);
+    };
+  };
+
   class Marquis {
     getInfo () {
+      brancherBlocs();
       const C = Scratch.BlockType.COMMAND, R = Scratch.BlockType.REPORTER;
       const n = v => ({type: Scratch.ArgumentType.NUMBER, defaultValue: v});
       const menu = m => ({type: Scratch.ArgumentType.STRING, menu: m});
+      const titre = text => ({blockType: Scratch.BlockType.LABEL, text});
       const animation = {type: Scratch.ArgumentType.STRING, defaultValue: 'marche'};
       return {
         id: 'marquis', name: 'Marquis', color1: '#7a3b69', color2: '#66305a', color3: '#4d2344',
         blocks: [
+          titre('Vitesse et gravité'),
           {opcode: 'mettreVitesse', blockType: C, text: 'mettre la vitesse à x: [X] y: [Y]', arguments: {X: n(0), Y: n(0)}},
           {opcode: 'ajouterVitesse', blockType: C, text: 'ajouter à la vitesse x: [X] y: [Y]', arguments: {X: n(1), Y: n(0)}},
           {opcode: 'propulser', blockType: C, text: 'propulser à la vitesse [V] vers la direction [D]', arguments: {V: n(10), D: {type: Scratch.ArgumentType.ANGLE, defaultValue: 45}}},
@@ -299,33 +451,34 @@
           {opcode: 'rebondir', blockType: C, text: 'rebondir vers [COTE] en gardant [P] % de la vitesse', arguments: {COTE: menu('cotes'), P: n(100)}},
           {opcode: 'vitesseX', blockType: R, text: 'vitesse x'},
           {opcode: 'vitesseY', blockType: R, text: 'vitesse y'},
-          '---',
+          titre('Animations'),
           {opcode: 'animer', blockType: C, text: 'animer [NOM] à [IPS] costumes par seconde', arguments: {NOM: animation, IPS: n(10)}},
           {opcode: 'animerUneFois', blockType: C, text: 'animer [NOM] une fois à [IPS] costumes par seconde', arguments: {NOM: animation, IPS: n(10)}},
           {func: 'planche', blockType: Scratch.BlockType.BUTTON, text: 'Découper une planche en costumes'},
-          '---',
+          titre('Manettes'),
           {opcode: 'appuie', blockType: Scratch.BlockType.BOOLEAN, text: 'joueur [J] appuie sur [B] ?', arguments: {J: menu('joueurs'), B: menu('boutons')}},
-          '---',
+          titre('Caméra'),
           {opcode: 'monde', blockType: C, text: 'agrandir le monde à [L] par [H]', arguments: {L: n(1600), H: n(360)}},
           {opcode: 'suivre', blockType: C, text: 'la caméra suit ce sprite'},
           {opcode: 'placerCamera', blockType: C, text: 'placer la caméra à x: [X] y: [Y]', arguments: {X: n(0), Y: n(0)}},
           {opcode: 'fixer', blockType: C, text: 'attacher ce sprite [OU]', arguments: {OU: menu('attaches')}},
           {opcode: 'cameraX', blockType: R, text: 'x de la caméra'},
           {opcode: 'cameraY', blockType: R, text: 'y de la caméra'},
-          '---',
+          titre('Labyrinthe en 3D'),
+          {func: 'carte', blockType: Scratch.BlockType.BUTTON, text: 'Dessiner la carte des murs'},
           {opcode: '3dMurs', blockType: C, text: 'bâtir les murs de la liste [LISTE], cases de [TAILLE] pas', arguments: {LISTE: menu('listes'), TAILLE: n(40)}},
           {opcode: '3dVoir', blockType: C, text: 'voir en 3D par les yeux de ce sprite'},
           {opcode: '3dArreter', blockType: C, text: 'revenir à la vue d\'en haut'},
           {opcode: '3dMarcher', blockType: C, text: 'aller vers [COTE] de [PAS] pas sans traverser les murs', arguments: {COTE: menu('cotes3d'), PAS: n(3)}},
           {opcode: '3dDistance', blockType: R, text: 'distance du mur devant'},
-          '---',
+          titre('Piano'),
           {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
           {opcode: 'noteDuPiano', blockType: R, text: 'note jouée au piano'},
           {opcode: 'forceDuPiano', blockType: R, text: 'force de la note'},
           {opcode: 'pianoEnfonce', blockType: Scratch.BlockType.BOOLEAN, text: 'note [N] enfoncée au piano ?', arguments: {N: {type: Scratch.ArgumentType.NOTE, defaultValue: 60}}},
           {opcode: 'pianoBranche', blockType: Scratch.BlockType.BOOLEAN, text: 'piano branché ?'},
           {opcode: 'pianoJoue', blockType: C, text: 'faire entendre le piano avec mon instrument'},
-          '---',
+          titre('Python'),
           {opcode: 'python', blockType: C, text: 'Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: '# mon code'}}},
           {opcode: 'pythonValeur', blockType: R, text: 'valeur Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.x + 10'}}},
           {opcode: 'pythonTest', blockType: Scratch.BlockType.BOOLEAN, text: 'Python [CODE] ?', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.y > 0'}}}
@@ -342,6 +495,7 @@
     }
 
     planche () { demanderPlanche(); }
+    carte () { montrerCarte(); }
 
     mettreVitesse ({X, Y}, {target}) { const e = etat(target); e.vx = nombre(X); e.vy = nombre(Y); }
     ajouterVitesse ({X, Y}, {target}) { const e = etat(target); e.vx += nombre(X); e.vy += nombre(Y); }

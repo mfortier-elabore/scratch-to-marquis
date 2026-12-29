@@ -1,6 +1,7 @@
 // Un jeu tout en Python : le code, les images, les sons et le jeu qui roule à côté.
 import {Editeur, demander, element, pret} from './editeur.js';
 import * as projets from './projets.js';
+import {appels, arrierePlans, changements, trouverCartes} from './cartes.js';
 
 const $ = id => document.getElementById(id);
 const DEUX = n => String(n).padStart(2, '0');
@@ -93,6 +94,48 @@ $('ajouter').onchange = async e => {
   montrerFichiers();
   garder();
 };
+
+// ---------------------------------------------------------- la carte des murs
+// La fenêtre est la même que dans l'éditeur de blocs.
+const module = import(new URL('../../carte.mjs', import.meta.url).href);
+let estUneCarte = () => false;
+const dessiner = async nom => {
+  const {dessinerCarte} = await module;
+  const avant = editeur.code, cartes = trouverCartes(avant, estUneCarte), fond = arrierePlans(avant);
+  const choisie = nom || (cartes[0] || {}).nom || 'carte', murs = appels(avant);
+  const adresses = [];
+  const image = court => {
+    const octets = projet.fichiers[`${projet.nom}/${court}`];
+    if (octets) adresses.push(URL.createObjectURL(new Blob([octets])));
+    return octets ? adresses.at(-1) : '';
+  };
+  const resultat = await dessinerCarte({
+    cartes: cartes.map(({nom: n, rangees}) => ({nom: n, rangees})), choisie,
+    taille: (murs.find(m => m.nom === choisie) || murs[0] || {}).taille, nomPython: true,
+    arrierePlans: (fond ? fond.liste : []).map(c => ({nom: c.nom, image: image(c.fichier)}))
+  });
+  adresses.forEach(a => URL.revokeObjectURL(a));
+  if (!resultat) return;
+  if (resultat.ajouts.length && !fond) alert('Les images des nouveaux murs sont dans le projet, mais je ne trouve pas la liste costumes de la classe Scene pour les y mettre.');
+  const ajouts = resultat.ajouts.map(a => {
+    const base = `images/${a.nom.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w-]+/g, '_').toLowerCase()}`;
+    let fichier = `${base}.png`;
+    for (let i = 2; projet.fichiers[`${projet.nom}/${fichier}`]; i++) fichier = `${base}_${i}.png`;
+    projet.fichiers[`${projet.nom}/${fichier}`] = a.png;
+    return {...a, fichier};
+  });
+  editeur.remplacer(changements(avant, cartes, resultat, ajouts));
+  montrerFichiers();
+  garder();
+  const c = trouverCartes(editeur.code, estUneCarte).find(x => x.nom === Object.keys(resultat.cartes)[0]);
+  if (c) editeur.allerA(c.ligne);
+};
+module.then(m => { estUneCarte = m.estUneCarte; });
+editeur.liens(texte => {
+  const cartes = trouverCartes(texte, estUneCarte).map(c => ({ligne: c.ligne, texte: 'Dessiner la carte', args: [c.nom]}));
+  return cartes.concat(appels(texte).map(a => ({ligne: a.ligne, texte: 'Dessiner la carte', args: [a.nom]})));
+}, dessiner);
+$('carte').onclick = () => dessiner();
 
 // -------------------------------------------------------------------- le jeu
 const etat = texte => { $('etat').textContent = texte; $('etat').hidden = !texte; };

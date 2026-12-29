@@ -188,6 +188,23 @@ export class Editeur {
     this.monaco.getContribution('snippetController2').insert(bout);
   }
 
+  /** Un lien au-dessus de certaines lignes. trouver(code) → [{ligne, texte, args}] */
+  liens(trouver, action) {
+    const id = this.monaco.addCommand(0, (_, ...args) => action(...args));
+    monaco.languages.registerCodeLensProvider('python', {
+      provideCodeLenses: modele => ({dispose() {}, lenses: trouver(code(modele)).map(({ligne, texte, args}) => ({
+        range: new monaco.Range(ligne, 1, ligne, 1), command: {id, title: texte, arguments: args}}))})
+    });
+  }
+
+  /** Remplace des bouts du code : [{debut, fin, texte}]. Un seul Ctrl+Z défait tout. */
+  remplacer(bouts) {
+    const modele = this.monaco.getModel(), p = i => modele.getPositionAt(i);
+    this.monaco.pushUndoStop();
+    this.monaco.executeEdits('marquis', bouts.map(({debut, fin, texte}) => ({range: monaco.Range.fromPositions(p(debut), p(fin)), text: texte})));
+    this.monaco.pushUndoStop();
+  }
+
   allerA(ligne, erreur) {
     this.monaco.revealLineInCenter(ligne);
     this.monaco.setPosition({lineNumber: ligne, column: this.monaco.getModel().getLineFirstNonWhitespaceColumn(ligne) || 1});

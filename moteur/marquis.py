@@ -1642,9 +1642,10 @@ class Vue3D:
 
     # --- le dessin
     def _texture(self, mur):
-        """L'image d'un mur : l'arrière-plan « mur 1 » pour les 1, sinon « mur »."""
+        """L'image d'un mur : pour les 1, l'arrière-plan « mur 1 » ou « mur 1 brique »;
+        sinon « mur »."""
         if mur not in self._textures:
-            costumes = {c.nom.lower(): c for c in self._jeu.sprites[0].costumes}
+            costumes = {" ".join(c.nom.lower().split(" ")[:2]): c for c in reversed(self._jeu.sprites[0].costumes)}
             c = costumes.get("mur " + mur.lower()) or costumes.get("mur")
             self._textures[mur] = c.image.convert() if c else None
         return self._textures[mur]

@@ -73,8 +73,9 @@ Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeu
 | aller vers l'avant de 3 pas sans traverser les murs | `jeu.vue3d.marcher(self, 3)` |
 | distance du mur devant | `jeu.vue3d.distance_du_mur(self)` |
 
-- Chaque élément de la liste est une rangée de cases : un espace, un point ou un 0 est un passage, tout autre caractère est un mur. Le centre du labyrinthe est à (0, 0).
-- L'arrière-plan nommé « mur 1 » habille les murs 1, « mur 2 » les murs 2, et ainsi de suite. L'arrière-plan courant sert de ciel et de plancher.
+- **Dessiner la carte des murs**, dans les blocs Marquis, ouvre une grille à peindre au clic, avec des matériaux en images : brique, pierre, bois, métal, haie, carreaux ou une image à soi. Un double-clic sur « bâtir les murs » ouvre la même grille, tout comme le lien « Dessiner la carte » au-dessus d'une carte dans l'éditeur Python. Les sprites s'y glissent d'une case à l'autre. La première fois, elle peut ajouter le ciel, le sol et les blocs pour se promener.
+- La carte est une liste ordinaire. Chaque élément est une rangée de cases : un espace, un point ou un 0 est un passage, tout autre caractère est un mur. Le centre est à (0, 0).
+- L'arrière-plan nommé « mur 1 » ou « mur 1 brique » habille les murs 1, « mur 2 » les murs 2, et ainsi de suite; la grille s'occupe de ces noms. L'arrière-plan courant sert de ciel et de plancher.
 - Les autres sprites se voient de face, debout sur le sol, à leur x et leur y. Ceux attachés à l'écran (score, vies) restent en place.
 - La vue 3D existe seulement en pygame : dès qu'un projet s'en sert, le drapeau vert de l'éditeur le joue en pygame. Exemple : `exemples/labyrinthe/labyrinthe.sb3`.
 
@@ -174,6 +175,7 @@ Avec un Python qui a pygame, par exemple celui de `.venv` :
 
 ```bash
 python -m unittest discover tests
+node tests/test_cartes.mjs
 ```
 
 Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, 1800 de Canons, 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base, et 400 d'un autre (`tests/marquis.sb3`) pour les blocs Marquis.

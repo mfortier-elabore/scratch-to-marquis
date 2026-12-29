@@ -1,0 +1,542 @@
+// L'éditeur de carte : on y peint les murs de la vue 3D, case par case. Il sert
+// à l'éditeur de blocs (extension/marquis.js) et à la page Python.
+//
+// Une carte est une liste de rangées de texte, une lettre ou un chiffre par
+// case. L'image du mur « 1 » est l'arrière-plan « mur 1 » ou « mur 1 brique » :
+// ce fichier s'occupe de ces noms pour que personne n'ait à les connaître.
+
+const PASSAGE = ' ', MAX = 64;
+const SIGNES = [...'123456789abcdefghijklmnopqrstuvwxyz'];
+const TEINTES = ['#b05c4a', '#5c7ab0', '#68965c', '#b49650', '#8c64a0', '#828282']; // comme marquis.Vue3D
+const vide = c => c === undefined || ' .0'.includes(c);
+const teinte = signe => TEINTES[((signe.charCodeAt(0) - 49) % 6 + 6) % 6];
+
+/** Le mur que montre un arrière-plan : {signe, nom}, ou null. */
+export const lireMur = nom => {
+  const m = nom.match(/^mur (\S)(?: (.+))?$/i);
+  return m && {signe: m[1].toLowerCase(), nom: m[2] || nom};
+};
+
+/** Vrai si ces rangées ressemblent à une carte. */
+export const estUneCarte = rangees => rangees.length > 2 && rangees[0].length > 2 &&
+  rangees.every(r => r.length === rangees[0].length) && rangees.some(r => /(.)\1\1/.test(r)) && rangees.some(r => /[^\d.-]/.test(r));
+
+export const carteVide = (signe, largeur = 13, hauteur = 9) => Array.from({length: hauteur}, (_, l) =>
+  l % (hauteur - 1) ? signe + PASSAGE.repeat(largeur - 2) + signe : signe.repeat(largeur));
+
+// ------------------------------------------------------- les matériaux fournis
+const COTE = 64;
+const hasard = graine => () => ((graine = Math.imul(graine ^ graine >>> 15, 1 | graine) + 0x6D2B79F5 | 0) >>> 0) / 2 ** 32;
+const couleur = (r, v, b, n = 0) => `rgb(${[r, v, b].map(c => Math.max(0, Math.min(255, Math.round(c + n)))).join()})`;
+const rangs = (d, de, base, joint, haut, large, ecart) => {
+  d.fillStyle = joint;
+  d.fillRect(0, 0, COTE, COTE);
+  for (let l = 0; l < COTE / haut; l++) {
+    const tons = Array.from({length: COTE / large}, () => de() * ecart - ecart / 2);
+    for (let c = -1; c < COTE / large; c++) {
+      const n = tons[(c + tons.length) % tons.length], x = c * large + l % 2 * large / 2 + 1, y = l * haut + 1; // le bord droit rejoint le gauche
+      d.fillStyle = couleur(...base, n);
+      d.fillRect(x, y, large - 2, haut - 2);
+      d.fillStyle = couleur(...base, n + 22);
+      d.fillRect(x, y, large - 2, 1);
+    }
+  }
+};
+const MATERIAUX = {
+  brique: (d, de) => rangs(d, de, [150, 82, 66], '#46302c', 8, 16, 28),
+  pierre: (d, de) => {
+    rangs(d, de, [118, 122, 130], '#3e424c', 16, 32, 34);
+    for (let i = 0; i < 160; i++) {
+      d.fillStyle = couleur(118, 122, 130, de() * 60 - 40);
+      d.fillRect(de() * COTE | 0, de() * COTE | 0, 1, 1);
+    }
+  },
+  bois: (d, de) => {
+    for (let p = 0; p < 4; p++) {
+      const n = de() * 26 - 13;
+      for (let x = 0; x < 16; x++) {
+        d.fillStyle = couleur(142, 98, 56, n + (x ? Math.sin(x * 1.7 + p * 2) * 9 + de() * 8 : -70));
+        d.fillRect(p * 16 + x, 0, 1, COTE);
+      }
+      d.fillStyle = '#3a2614';
+      for (const y of [6, 57]) d.fillRect(p * 16 + 8, y, 2, 2);
+    }
+  },
+  métal: (d, de) => {
+    for (let y = 0; y < COTE; y++) {
+      d.fillStyle = couleur(132, 142, 152, 18 - y % 32 + de() * 8);
+      d.fillRect(0, y, COTE, 1);
+    }
+    d.fillStyle = '#4a525c';
+    for (const v of [0, 32]) { d.fillRect(0, v, COTE, 2); d.fillRect(v, 0, 2, COTE); }
+    for (let i = 0; i < 16; i++) {
+      const x = i % 4 * 16 + (i % 2 ? 11 : 5), y = (i >> 2) * 16 + ((i >> 2) % 2 ? 11 : 5);
+      d.fillStyle = '#5b646e'; d.fillRect(x, y, 3, 3);
+      d.fillStyle = '#d4dbe2'; d.fillRect(x, y, 2, 2);
+    }
+  },
+  haie: (d, de) => {
+    d.fillStyle = '#1f4a26';
+    d.fillRect(0, 0, COTE, COTE);
+    for (let i = 0; i < 700; i++) {
+      d.fillStyle = couleur(58, 118, 52, de() * 70 - 40);
+      d.fillRect(de() * COTE | 0, de() * COTE | 0, 3, 2);
+    }
+  },
+  carreaux: (d, de) => {
+    for (let i = 0; i < 16; i++) {
+      const x = i % 4 * 16, y = (i >> 2) * 16, clair = (i + (i >> 2)) % 2;
+      d.fillStyle = clair ? couleur(224, 226, 230, de() * 10) : couleur(62, 104, 150, de() * 14);
+      d.fillRect(x, y, 16, 16);
+      d.fillStyle = 'rgba(255,255,255,.35)'; d.fillRect(x + 1, y + 1, 13, 1);
+      d.fillStyle = 'rgba(0,0,0,.35)'; d.fillRect(x, y + 15, 16, 1); d.fillRect(x + 15, y, 1, 16);
+    }
+  }
+};
+const toile = (l, h) => Object.assign(document.createElement('canvas'), {width: l, height: h});
+const fourni = nom => {
+  const t = toile(COTE, COTE);
+  MATERIAUX[nom](t.getContext('2d'), hasard(7));
+  return t;
+};
+const enPng = async t => new Uint8Array(await (await new Promise(oui => t.toBlob(oui, 'image/png'))).arrayBuffer());
+
+/** Un ciel et un sol, pour l'arrière-plan d'une première carte. */
+export const horizon = async (l, h) => {
+  const t = toile(l, h), d = t.getContext('2d');
+  for (const [y, haut, bas] of [[0, '#4f8fd0', '#cfe6f5'], [h / 2, '#4a4038', '#8f7c66']]) {
+    const g = d.createLinearGradient(0, y, 0, y + h / 2);
+    g.addColorStop(0, haut); g.addColorStop(1, bas);
+    d.fillStyle = g;
+    d.fillRect(0, y, l, Math.ceil(h / 2));
+  }
+  return {png: await enPng(t), largeur: l, hauteur: h};
+};
+
+const charger = src => new Promise(oui => {
+  const i = new Image();
+  i.onload = () => oui(i);
+  i.onerror = () => oui(null);
+  i.src = src;
+});
+// Une photo devient un carré de mur : le centre, à une taille que le Pi aime.
+const enCarre = image => {
+  const l = image.naturalWidth, h = image.naturalHeight, c = Math.min(l, h), t = toile(COTE, COTE), d = t.getContext('2d');
+  d.imageSmoothingQuality = 'high';
+  d.drawImage(image, (l - c) / 2, (h - c) / 2, c, c, 0, 0, COTE, COTE);
+  return t;
+};
+
+const opaque = t => t.getContext('2d').getImageData(0, 0, COTE, COTE).data.every((v, i) => i % 4 !== 3 || v > 200);
+
+// ------------------------------------------------------------------ la fenêtre
+const STYLE = `
+:host { --fond: #f6f3ee; --carte: #fff; --encre: #2a2130; --doux: #6b6072; --trait: #ddd5cc; --prune: #7a3b69; --sol: #efe9df; --grille: #d8cfc3; }
+@media (prefers-color-scheme: dark) { :host { --fond: #28222d; --carte: #1c1820; --encre: #f1ebf2; --doux: #b5a9ba; --trait: #443b4a; --prune: #c583b2; --sol: #37303d; --grille: #4a414f; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+dialog { padding: 0; border: 0; border-radius: 12px; width: min(96vw, 1120px); height: min(94vh, 800px); overflow: hidden; background: var(--fond); color: var(--encre); font: 15px/1.4 system-ui, sans-serif; }
+dialog::backdrop { background: rgba(20, 14, 24, .55); }
+main { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / 220px minmax(0, 1fr); }
+header, footer { grid-column: 1 / -1; display: flex; gap: 8px 12px; align-items: center; padding: 10px 14px; flex-wrap: wrap; }
+header { border-bottom: 1px solid var(--trait); }
+footer { border-top: 1px solid var(--trait); justify-content: space-between; min-height: 46px; }
+h1 { font-size: 17px; margin: 0; }
+.pousse { flex: 1; }
+button, select, .bouton { font: inherit; color: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--trait); background: var(--carte); cursor: pointer; }
+button:hover, .bouton:hover { border-color: var(--encre); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, select:focus-visible, canvas:focus-visible, .bouton:focus-within, input:focus-visible { outline: 3px solid var(--prune); outline-offset: 1px; }
+.principal { background: var(--prune); border-color: var(--prune); color: var(--fond); font-weight: 600; }
+aside { overflow: auto; padding: 10px; border-right: 1px solid var(--trait); }
+h2 { font-size: 13px; color: var(--doux); margin: 0 4px 6px; font-weight: 600; }
+.materiau { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 5px; margin-bottom: 4px; border: 2px solid transparent; background: none; overflow-wrap: anywhere; }
+.materiau[aria-pressed=true] { border-color: var(--prune); background: var(--carte); font-weight: 600; }
+.materiau canvas { width: 44px; height: 44px; border-radius: 4px; flex: none; image-rendering: pixelated; }
+.ajouter { width: 100%; margin-top: 6px; }
+.choix { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--trait); }
+.choix button { padding: 5px; display: grid; gap: 4px; justify-items: center; font-size: 13px; overflow-wrap: anywhere; }
+.choix canvas { width: 56px; height: 56px; image-rendering: pixelated; border-radius: 4px; }
+.choix .bouton { grid-column: 1 / -1; text-align: center; font-size: 14px; }
+.bouton input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.outils { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 14px; align-items: center; }
+.outils > div { display: flex; gap: 4px; align-items: center; }
+.outils button { padding: 4px 10px; }
+.outils button[aria-pressed=true] { border-color: var(--prune); box-shadow: inset 0 0 0 1px var(--prune); font-weight: 600; }
+.outils output { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+.plan { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; display: grid; place-items: safe center; }
+.plan canvas { touch-action: none; cursor: crosshair; border-radius: 4px; display: block; }
+#etat { color: var(--doux); font-size: 14px; }
+#etat.alerte { color: var(--encre); font-weight: 600; }
+label.case { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+@media (max-width: 640px) { main { grid-template-columns: 116px minmax(0, 1fr); } .materiau { flex-direction: column; text-align: center; } .choix { grid-template-columns: 1fr; } }`;
+const PAGE = `<dialog aria-labelledby="titre"><main>
+<header><h1 id="titre">Carte des murs</h1><select id="cartes" aria-label="Quelle carte"></select><span class="pousse"></span>
+<button id="annuler">Annuler</button><button id="termine" class="principal">Terminé</button></header>
+<aside><h2>Peindre avec</h2><div id="palette"></div><button id="ajouter" class="ajouter" aria-expanded="false">Ajouter un matériau</button><div id="choix" class="choix" hidden></div></aside>
+<section><div class="outils">
+<div><button id="pinceau" aria-pressed="true" title="Peins au clic, ou en glissant. Le clic droit efface.">Pinceau</button><button id="remplir" aria-pressed="false" title="Remplit toute la zone d'un clic">Remplir</button></div>
+<div><button id="defaire" title="Ctrl+Z">Défaire</button><button id="refaire" title="Ctrl+Y">Refaire</button></div>
+<div>Largeur <button data-taille="-1,0" aria-label="Moins large" title="Moins large, des deux côtés à la fois">−</button><output id="largeur"></output><button data-taille="1,0" aria-label="Plus large" title="Plus large, des deux côtés à la fois">+</button></div>
+<div>Hauteur <button data-taille="0,-1" aria-label="Moins haute" title="Moins haute, des deux côtés à la fois">−</button><output id="hauteur"></output><button data-taille="0,1" aria-label="Plus haute" title="Plus haute, des deux côtés à la fois">+</button></div>
+</div><div class="plan"><canvas id="plan" tabindex="0" role="application" aria-label="La carte vue d'en haut. Les flèches changent de case, la barre d'espace peint."></canvas></div></section>
+<footer><span id="etat" role="status"></span><label class="case" id="aider"><input type="checkbox" checked> <span></span></label></footer>
+</main></dialog>`;
+
+let ouverte = false;
+
+/**
+ * Ouvre la fenêtre. Renvoie null si la personne annule, sinon ce qui a changé :
+ * {cartes: {nom: rangées}, ajouts: [{signe, nom, png, largeur, hauteur}], sprites: [{id, x, y}], aider}
+ *
+ * cartes : [{nom, rangees}]; choisie : le nom de celle à montrer (créée au besoin)
+ * taille : le côté d'une case, en pas
+ * arrierePlans : [{nom, image}] ceux de la scène, murs compris; image est une adresse
+ * sprites : [{id, nom, x, y, image}] à montrer sur la carte
+ * nomPython : les noms de cartes sont des variables Python
+ * aider : le texte d'une case à cocher, pour commencer un projet
+ */
+export const dessinerCarte = async ({cartes, choisie, taille = 40, arrierePlans, sprites = [], aider = '', nomPython = false}) => {
+  if (ouverte) return null;
+  ouverte = true;
+  const hote = document.createElement('div');
+  const racine = hote.attachShadow({mode: 'open'});
+  racine.innerHTML = `<style>${STYLE}</style>${PAGE}`;
+  const $ = id => racine.getElementById(id);
+  const boite = racine.querySelector('dialog');
+
+  // --- les matériaux : ceux de la scène, puis les signes de la carte qui n'ont pas d'image
+  const materiaux = new Map(), ajouts = [], autres = [];
+  const avecImage = await Promise.all(arrierePlans.map(async a => ({...a, img: await charger(a.image)})));
+  const commun = avecImage.find(a => a.nom.toLowerCase() === 'mur');
+  for (const a of avecImage) {
+    const m = lireMur(a.nom);
+    if (m && !materiaux.has(m.signe)) materiaux.set(m.signe, {nom: m.nom, img: a.img});
+    else if (!m && a !== commun && a.img && a.img.width) autres.push({nom: a.nom, toile: enCarre(a.img)});
+  }
+  const completer = rangees => {
+    for (const c of new Set(rangees.join('').toLowerCase())) {
+      if (!vide(c) && !materiaux.has(c)) materiaux.set(c, {nom: commun ? 'mur' : `mur ${c}, sans image`, img: commun && commun.img});
+    }
+  };
+  const ajouter = (nom, t) => {
+    const signe = SIGNES.find(s => !materiaux.has(s));
+    if (!signe) return null;
+    materiaux.set(signe, {nom, img: t});
+    ajouts.push({signe, nom: `mur ${signe} ${nom}`, toile: t});
+    return signe;
+  };
+
+  // --- les cartes
+  const etats = new Map(); // nom → {rangees: tableau de tableaux, avant: [], apres: [], change}
+  const preparer = (nom, rangees, change) => {
+    const large = Math.max(1, ...rangees.map(r => r.length));
+    etats.set(nom, {rangees: rangees.map(r => [...r.padEnd(large)].map(c => vide(c) ? PASSAGE : c.toLowerCase())), avant: [], apres: [], change});
+    completer(rangees);
+  };
+  for (const c of cartes) if (c.rangees.length) preparer(c.nom, c.rangees, false);
+  const creer = nom => {
+    let signe = [...materiaux.keys()][0];
+    if (!signe) {
+      signe = ajouter('brique', fourni('brique'));
+      ajouter('pierre', fourni('pierre'));
+    }
+    preparer(nom, carteVide(signe), true);
+  };
+  if (!etats.has(choisie)) creer(choisie);
+  let nomCourant = choisie, carte = etats.get(choisie);
+  let signe = [...materiaux.keys()][0], outil = 'pinceau', curseur = null, clavier = false, cote = 30, deplace = null;
+
+  // Le milieu de la carte est toujours en x 0, y 0.
+  const places = sprites.map(s => ({...s, bouge: false}));
+  const versCase = s => { s.c = s.x / taille + carte.rangees[0].length / 2; s.l = carte.rangees.length / 2 - s.y / taille; };
+  const versPas = (c, l) => [Math.round((c - carte.rangees[0].length / 2) * taille), Math.round((carte.rangees.length / 2 - l) * taille)];
+  places.forEach(versCase);
+  await Promise.all(places.map(async s => { s.img = await charger(s.image); }));
+
+  // --- le dessin
+  const carreau = (d, c, x, y, t) => {
+    const m = materiaux.get(c);
+    if (m && m.img) d.drawImage(m.img, x, y, t, t);
+    else { d.fillStyle = teinte(c); d.fillRect(x, y, t, t); }
+  };
+  const plan = $('plan');
+  let couleurs = {};
+  const dessiner = () => {
+    const L = carte.rangees[0].length, H = carte.rangees.length, p = plan.parentElement;
+    cote = Math.max(16, Math.min(48, Math.floor(Math.min((p.clientWidth - 30) / L, (p.clientHeight - 20) / H))));
+    const k = devicePixelRatio || 1, d = plan.getContext('2d');
+    plan.width = L * cote * k; plan.height = H * cote * k;
+    plan.style.width = `${L * cote}px`; plan.style.height = `${H * cote}px`;
+    d.setTransform(k, 0, 0, k, 0, 0);
+    d.imageSmoothingEnabled = cote * k < COTE;
+    d.fillStyle = couleurs.sol;
+    d.fillRect(0, 0, L * cote, H * cote);
+    carte.rangees.forEach((r, l) => r.forEach((c, i) => { if (!vide(c)) carreau(d, c, i * cote, l * cote, cote); }));
+    d.strokeStyle = couleurs.grille;
+    d.lineWidth = 1;
+    d.beginPath();
+    for (let i = 0; i <= L; i++) { d.moveTo(i * cote + 0.5, 0); d.lineTo(i * cote + 0.5, H * cote); }
+    for (let i = 0; i <= H; i++) { d.moveTo(0, i * cote + 0.5); d.lineTo(L * cote, i * cote + 0.5); }
+    d.stroke();
+    for (const s of places) {
+      const x = s.c * cote, y = s.l * cote, r = cote * 0.42;
+      d.beginPath();
+      d.arc(x, y, r, 0, 7);
+      d.fillStyle = '#fff'; d.fill();
+      d.strokeStyle = couleurs.prune; d.lineWidth = 2; d.stroke();
+      if (s.img && s.img.width) {
+        const e = r * 1.4 / Math.max(s.img.width, s.img.height);
+        d.drawImage(s.img, x - s.img.width * e / 2, y - s.img.height * e / 2, s.img.width * e, s.img.height * e);
+      }
+    }
+    if (curseur && !deplace) {
+      d.strokeStyle = couleurs.prune; d.lineWidth = 3;
+      d.strokeRect(curseur[0] * cote + 1.5, curseur[1] * cote + 1.5, cote - 3, cote - 3);
+    }
+  };
+  const dire = () => {
+    const coince = places.find(s => !vide((carte.rangees[Math.floor(s.l)] || [])[Math.floor(s.c)]));
+    let texte = 'Clique ou glisse pour peindre. Le clic droit efface.';
+    if (curseur) {
+      const [x, y] = versPas(curseur[0] + 0.5, curseur[1] + 0.5), c = carte.rangees[curseur[1]][curseur[0]];
+      const ici = places.find(s => Math.floor(s.c) === curseur[0] && Math.floor(s.l) === curseur[1]);
+      texte = `${ici ? `${ici.nom} : glisse pour le déplacer` : vide(c) ? 'Passage' : materiaux.get(c).nom}. Milieu de la case : x ${x}, y ${y}.`;
+    } else if (coince) texte = `${coince.nom} est dans un mur : glisse-le dans un passage.`;
+    $('etat').textContent = texte;
+    $('etat').className = !curseur && coince ? 'alerte' : '';
+  };
+  const vignette = c => {
+    const t = toile(COTE, COTE), d = t.getContext('2d');
+    if (c === PASSAGE) { d.fillStyle = couleurs.sol; d.fillRect(0, 0, COTE, COTE); d.strokeStyle = couleurs.grille; d.lineWidth = 3; d.strokeRect(1, 1, COTE - 2, COTE - 2); } else carreau(d, c, 0, 0, COTE);
+    return t;
+  };
+  const bouton = (classe, texte, image, action) => {
+    const b = document.createElement('button'), nom = document.createElement('span');
+    b.className = classe;
+    nom.textContent = texte;
+    b.append(image, nom);
+    b.onclick = action;
+    return b;
+  };
+  const montrerPalette = () => {
+    $('palette').replaceChildren(...[[PASSAGE, {nom: 'passage'}], ...materiaux].map(([c, m]) => {
+      const b = bouton('materiau', m.nom, vignette(c), () => { signe = c; montrerPalette(); });
+      b.setAttribute('aria-pressed', c === signe);
+      return b;
+    }));
+  };
+  const montrer = () => {
+    $('largeur').value = carte.rangees[0].length;
+    $('hauteur').value = carte.rangees.length;
+    $('defaire').disabled = !carte.avant.length;
+    $('refaire').disabled = !carte.apres.length;
+    $('cartes').replaceChildren(...[...etats.keys()].map(n => new Option(n, n, false, n === nomCourant)), new Option('Nouvelle carte…', ''));
+    dessiner();
+    dire();
+  };
+
+  // --- les gestes
+  const copie = () => carte.rangees.map(r => r.slice());
+  const retenir = () => { carte.avant.push(copie()); carte.apres = []; carte.change = true; if (carte.avant.length > 200) carte.avant.shift(); };
+  const echanger = (de, vers) => {
+    if (!carte[de].length) return;
+    carte[vers].push(copie());
+    carte.rangees = carte[de].pop();
+    places.forEach(versCase);
+    if (curseur && !carte.rangees[curseur[1]]?.[curseur[0]]) curseur = null;
+    montrer();
+  };
+  const peindre = (c, l, avec) => {
+    if (outil === 'remplir') {
+      const cherche = carte.rangees[l][c], pile = [[c, l]];
+      if (cherche === avec) return;
+      while (pile.length) {
+        const [x, y] = pile.pop();
+        if (!carte.rangees[y] || carte.rangees[y][x] !== cherche) continue;
+        carte.rangees[y][x] = avec;
+        pile.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+    } else carte.rangees[l][c] = avec;
+  };
+  // Une souris rapide saute des cases : on peint aussi celles du chemin.
+  const chemin = ([a, b], [c, l]) => {
+    const n = Math.max(Math.abs(c - a), Math.abs(l - b), 1);
+    return Array.from({length: n}, (_, i) => [Math.round(a + (c - a) * (i + 1) / n), Math.round(b + (l - b) * (i + 1) / n)]);
+  };
+  const caseDe = e => {
+    const r = plan.getBoundingClientRect(), c = Math.floor((e.clientX - r.left) / cote), l = Math.floor((e.clientY - r.top) / cote);
+    return carte.rangees[l]?.[c] === undefined ? null : [c, l];
+  };
+  let geste = null;
+  plan.onpointerdown = e => {
+    const ou = caseDe(e);
+    if (!ou || e.button === 1) return;
+    e.preventDefault();
+    plan.focus({preventScroll: true});
+    plan.setPointerCapture(e.pointerId);
+    clavier = false;
+    curseur = ou;
+    deplace = e.button === 0 ? places.findLast(s => Math.floor(s.c) === ou[0] && Math.floor(s.l) === ou[1]) : null;
+    if (!deplace) {
+      geste = {avec: e.button === 2 ? PASSAGE : signe, ou};
+      retenir();
+      peindre(...ou, geste.avec);
+    }
+    montrer();
+  };
+  plan.onpointermove = e => {
+    const ou = caseDe(e);
+    if (deplace && ou) {
+      if (ou.join() !== [Math.floor(deplace.c), Math.floor(deplace.l)].join()) {
+        [deplace.x, deplace.y] = versPas(ou[0] + 0.5, ou[1] + 0.5);
+        deplace.bouge = true;
+        versCase(deplace);
+      }
+    } else if (geste && ou && outil === 'pinceau') {
+      for (const p of chemin(geste.ou, ou)) peindre(...p, geste.avec);
+      geste.ou = ou;
+    }
+    if (String(ou) === String(curseur)) return;
+    curseur = ou;
+    dessiner();
+    dire();
+  };
+  plan.onpointerup = plan.onpointercancel = () => { geste = deplace = null; dessiner(); dire(); };
+  plan.onpointerleave = () => { if (!geste && !deplace && !clavier) { curseur = null; dessiner(); dire(); } };
+  plan.oncontextmenu = e => e.preventDefault();
+  plan.onkeydown = e => {
+    const sens = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+    if (!sens && e.key !== ' ' && e.key !== 'Delete') return;
+    e.preventDefault();
+    clavier = true;
+    if (!curseur) curseur = [0, 0];
+    else if (sens) curseur = [Math.max(0, Math.min(carte.rangees[0].length - 1, curseur[0] + sens[0])), Math.max(0, Math.min(carte.rangees.length - 1, curseur[1] + sens[1]))];
+    if (!sens) { retenir(); peindre(...curseur, e.key === ' ' ? signe : PASSAGE); }
+    montrer();
+  };
+  $('defaire').onclick = () => echanger('avant', 'apres');
+  $('refaire').onclick = () => echanger('apres', 'avant');
+  for (const o of ['pinceau', 'remplir']) {
+    $(o).onclick = () => { outil = o; for (const x of ['pinceau', 'remplir']) $(x).setAttribute('aria-pressed', x === o); };
+  }
+  // On agrandit des deux côtés à la fois, en repoussant les murs du bord : le
+  // milieu reste au milieu, donc les sprites et les positions écrites dans les
+  // scripts tombent toujours aux mêmes endroits.
+  for (const b of racine.querySelectorAll('[data-taille]')) {
+    b.onclick = () => {
+      const [dl, dh] = b.dataset.taille.split(',').map(Number), L = carte.rangees[0].length, H = carte.rangees.length;
+      if (L + 2 * dl < 3 || L + 2 * dl > MAX || H + 2 * dh < 3 || H + 2 * dh > MAX) return;
+      retenir();
+      const elargir = (t, sens, neuf) => {
+        if (sens > 0) { t.splice(-1, 0, neuf(t.at(-1))); t.splice(1, 0, neuf(t[0])); }
+        if (sens < 0) { t.splice(-2, 1); t.splice(1, 1); }
+      };
+      const plein = r => r.every(c => c === r[0]);
+      carte.rangees.forEach(r => { const c = plein(r) ? r[0] : PASSAGE; elargir(r, dl, () => c); });
+      elargir(carte.rangees, dh, bord => bord.map((c, i) => i % (L - 1) ? PASSAGE : c));
+      places.forEach(versCase);
+      curseur = null;
+      montrer();
+    };
+  }
+  $('cartes').onchange = e => {
+    let nom = e.target.value;
+    if (!nom) {
+      const entre = nomPython ? '_' : ' ';
+      for (let i = 1; !nom || etats.has(nom); i++) nom = i > 1 ? `carte${entre}${i}` : 'carte';
+      nom = (prompt('Le nom de la nouvelle carte :', nom) || '').trim();
+      if (nomPython) nom = nom.replace(/[^\p{L}\d_]+/gu, '_').replace(/^\d/, '_$&');
+      if (nom && !etats.has(nom)) creer(nom);
+    }
+    if (etats.has(nom)) {
+      nomCourant = nom;
+      carte = etats.get(nom);
+      places.forEach(versCase);
+    }
+    curseur = null;
+    montrerPalette();
+    montrer();
+  };
+
+  // --- ajouter un matériau
+  const prendre = (nom, t) => {
+    const s = ajouter(nom, t);
+    if (!s) return alert('Cette carte a déjà tous les matériaux possibles.');
+    signe = s;
+    $('ajouter').click();
+    montrerPalette();
+    $('palette').lastChild.scrollIntoView({block: 'nearest'});
+  };
+  $('ajouter').onclick = () => {
+    const ouvre = $('choix').hidden;
+    $('choix').hidden = !ouvre;
+    $('ajouter').setAttribute('aria-expanded', ouvre);
+    if (!ouvre) return;
+    const pris = new Set([...materiaux.values()].map(m => m.nom));
+    const fichier = document.createElement('label'), champ = document.createElement('input');
+    fichier.className = 'bouton';
+    Object.assign(champ, {type: 'file', accept: 'image/*'});
+    champ.onchange = async () => {
+      const f = champ.files[0], url = f && URL.createObjectURL(f), image = url && await charger(url);
+      if (url) URL.revokeObjectURL(url);
+      if (!image) return f && alert('Cette image ne s\'ouvre pas.');
+      const nom = (prompt('Le nom de ce matériau :', f.name.replace(/\.\w+$/, '')) || '').trim();
+      if (nom) prendre(nom, enCarre(image));
+    };
+    fichier.append('Mon image…', champ);
+    $('choix').replaceChildren(
+      ...Object.keys(MATERIAUX).filter(n => !pris.has(n)).map(n => { const t = fourni(n); return bouton('', n, t, () => prendre(n, t)); }),
+      ...autres.filter(a => !pris.has(a.nom) && opaque(a.toile)).map(a => bouton('', a.nom, a.toile, () => prendre(a.nom, a.toile))), fichier);
+    $('choix').scrollIntoView({block: 'nearest'});
+  };
+
+  // --- fermer
+  $('aider').hidden = !aider;
+  $('aider').lastElementChild.textContent = aider;
+  document.body.append(hote);
+  boite.showModal();
+  const suivre = () => {
+    const s = getComputedStyle(hote);
+    couleurs = Object.fromEntries(['sol', 'grille', 'prune'].map(n => [n, s.getPropertyValue(`--${n}`).trim()]));
+    montrerPalette();
+    montrer();
+  };
+  suivre();
+  plan.focus({preventScroll: true});
+  const taillee = new ResizeObserver(dessiner);
+  taillee.observe(plan.parentElement);
+  const sombre = matchMedia('(prefers-color-scheme: dark)');
+  sombre.addEventListener('change', suivre);
+  return new Promise(oui => {
+    const fermer = resultat => {
+      taillee.disconnect();
+      sombre.removeEventListener('change', suivre);
+      boite.close();
+      hote.remove();
+      ouverte = false;
+      oui(resultat);
+    };
+    const annuler = () => {
+      if ([...etats.values()].some(c => c.avant.length) && !confirm('Fermer sans garder les changements ?')) return;
+      fermer(null);
+    };
+    // L'éditeur derrière ne doit pas recevoir les touches tapées ici.
+    for (const nom of ['keydown', 'keyup', 'keypress']) hote.addEventListener(nom, e => e.stopPropagation());
+    boite.addEventListener('cancel', e => { e.preventDefault(); annuler(); });
+    boite.addEventListener('keydown', e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      const t = e.key.toLowerCase();
+      if (t === 'z' || t === 'y') { e.preventDefault(); $(t === 'y' || e.shiftKey ? 'refaire' : 'defaire').click(); }
+      if (t === 's') { e.preventDefault(); $('termine').click(); }
+    });
+    $('annuler').onclick = annuler;
+    $('termine').onclick = async () => fermer({
+      cartes: Object.fromEntries([...etats].filter(([, c]) => c.change).map(([n, c]) => [n, c.rangees.map(r => r.join(''))])),
+      ajouts: await Promise.all(ajouts.map(async ({signe: s, nom, toile: t}) => ({signe: s, nom, png: await enPng(t), largeur: t.width, hauteur: t.height}))),
+      sprites: places.filter(s => s.bouge).map(({id, x, y}) => ({id, x, y})),
+      aider: !!aider && $('aider').firstElementChild.checked
+    });
+  });
+};

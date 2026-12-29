@@ -942,7 +942,7 @@ class Cible:
             nom = b["fields"]["LISTE"][0]
             cle = self.cle("lists", nom, None)
             if cle is None:
-                self.probleme("« bâtir les murs » : la liste « %s » n'existe pas" % nom)
+                self.probleme("« bâtir les murs » : la carte « %s » n'existe pas encore. Double-clique sur le bloc pour la dessiner" % nom)
                 return []
             return ["jeu.vue3d.murs(%s, %s)" % (self.projet.variables[cle], self.num(b, "TAILLE", 0))]
         if op == "marquis_3dMarcher":
