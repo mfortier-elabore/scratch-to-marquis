@@ -1,9 +1,12 @@
 // La fenêtre « Projets en ligne », la même dans l'éditeur de blocs et dans l'éditeur Python.
 import {Supabase} from './supabase.js';
 
-const {default: config} = await import(new URL('../../enligne/config.js', import.meta.url).href);
-export const disponible = !!(config.adresse && config.cle);
-const depot = disponible ? new Supabase(config) : null;
+// Vrai quand la base est configurée (web/enligne/config.js). À attendre avant ouvrir().
+let depot = null;
+export const disponible = import(new URL('../../enligne/config.js', import.meta.url).href).then(({default: config}) => {
+  if (config.adresse && config.cle) depot = new Supabase(config);
+  return !!depot;
+});
 
 const STYLE = `
 .marquis-enligne { box-sizing: border-box; border: 0; border-radius: 12px; padding: 20px; width: min(94vw, 620px); max-height: 88vh; background: #fff; color: #2a2130; font: 16px/1.5 system-ui, sans-serif; color-scheme: light; }
@@ -107,7 +110,7 @@ export const ouvrir = ({genre, nom, lien, octets, surEnregistre, peutOuvrir = ()
     dire('Préparation…');
     const neuf = await depot.enregistrer({nom, genre, octets: await octets(), lien: cible, surProgres: progres('Envoi…')});
     lien = neuf;
-    await surEnregistre(neuf);
+    await surEnregistre(neuf, nom);
     await montrer();
     dire(`« ${nom} » est enregistré en ligne.`);
   };

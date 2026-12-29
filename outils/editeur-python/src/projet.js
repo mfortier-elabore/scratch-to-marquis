@@ -111,7 +111,8 @@ const jouer = async () => {
   etat('Chargement…');
   cadre = element('iframe');
   cadre.title = 'Jeu';
-  cadre.allow = 'autoplay; gamepad; midi; fullscreen';
+  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.sandbox = projets.ISOLE;
   cadre.src = '../web/jeu.html';
   $('scene').prepend(cadre);
 };
@@ -122,9 +123,10 @@ const ecrire = (texte, classe) => {
   if (colle) $('sortie').scrollTop = $('sortie').scrollHeight;
 };
 addEventListener('message', e => {
-  if (e.origin !== location.origin || !cadre || e.source !== cadre.contentWindow) return;
+  if (!cadre || e.source !== cadre.contentWindow) return;
   const {quoi, valeur, ligne} = e.data;
-  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, fichiers: projet.fichiers, principal: projets.principal(projet)}, location.origin);
+  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, fichiers: projet.fichiers, principal: projets.principal(projet)}, '*');
+  if (quoi === 'piano') import(new URL('../../piano.mjs', import.meta.url).href).then(m => m.brancher(cadre));
   if (quoi === 'etat') etat(valeur);
   if (quoi === 'pret') { etat(''); cadre.focus(); }
   if (quoi === 'fini') etat('Partie terminée.');
@@ -189,6 +191,24 @@ const choisi = async e => {
   e.target.value = '';
   if (f) ouvrir(f.name, new Uint8Array(await f.arrayBuffer()));
 };
+// Les projets en ligne, si la base est configurée (web/enligne/config.js).
+const enLigne = import('./enligne.js');
+const ouvrirEnLigne = async () => {
+  if (projet) await garder();
+  (await enLigne).ouvrir({
+    genre: 'python', nom: projet ? (projet.enligne || {}).nom || projet.cle : '', lien: projet && projet.enligne,
+    octets: projet && (() => projets.compacter(projet)),
+    surEnregistre: async (lien, nom) => {
+      projet.enligne = {...lien, nom, empreinte: await projets.empreinte(projet)};
+      await garder();
+    },
+    surOuvert: async (octets, nom, lien) => {
+      const {cle, aCote} = await projets.recevoir(projets.lireZip(octets), lien, nom);
+      montrer(await projets.reprendre(cle));
+      if (aCote) $('garde').textContent = `« ${aCote} », dans ce navigateur, avait d'autres changements : il est gardé à part.`;
+    }
+  });
+};
 const enregistrer = async () => {
   await garder();
   projets.telecharger(await projets.ecrireZip(projet, true), `${projet.cle} en Python.zip`);
@@ -196,6 +216,8 @@ const enregistrer = async () => {
 $('ouvrir').onchange = choisi;
 $('fermer').onclick = () => accueil();
 $('enregistrer').onclick = enregistrer;
+for (const b of document.querySelectorAll('.enligne')) b.onclick = ouvrirEnLigne;
+enLigne.then(m => m.disponible).then(oui => { for (const b of document.querySelectorAll('.enligne')) b.hidden = !oui; }).catch(() => {});
 $('jouer').onclick = jouer;
 $('arreter').onclick = () => { arreter(); editeur.monaco.focus(); };
 $('plein').onclick = () => cadre && $('scene').requestFullscreen().then(() => cadre.focus());

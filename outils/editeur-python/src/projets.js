@@ -2,6 +2,9 @@
 // et leur copie gardée par le navigateur.
 import {unzipSync, zipSync, strToU8, strFromU8} from 'fflate';
 
+// Pour les cadres où roule un jeu : son code ne voit rien du reste du site.
+export const ISOLE = 'allow-scripts allow-modals';
+
 const SITE = new URL('../../../', import.meta.url);
 const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|musique\.zip$|vignette\.png$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
 
@@ -48,6 +51,10 @@ export const ecrireZip = async (projet, avecOrigine) => {
   return zipSync(contenu, {level: 6});
 };
 
+// Seulement ce qui est propre au projet : le moteur vient du site.
+export const compacter = ({nom, fichiers, origine}) =>
+  zipSync({...fichiers, ...(origine && {[`${nom}/blocs.sb3`]: origine})}, {level: 0});
+
 export const telecharger = (octets, nom, type = 'application/zip') => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([octets], {type}));
@@ -65,13 +72,14 @@ export const convertir = (nomFichier, octets) => new Promise((oui, non) => {
   cadre.title = 'Traduction';
   const finir = action => { removeEventListener('message', recevoir); cadre.remove(); action(); };
   const recevoir = e => {
-    if (e.source !== cadre.contentWindow || e.origin !== location.origin) return;
+    if (e.source !== cadre.contentWindow) return;
     const {quoi, valeur} = e.data;
-    if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: nomFichier, projet: octets, exporter: true}, location.origin);
+    if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: nomFichier, projet: octets, exporter: true}, '*');
     if (quoi === 'erreur') finir(() => non(new Error(valeur)));
     if (quoi === 'zip') finir(() => oui({...lireZip(valeur), origine: octets}));
   };
   addEventListener('message', recevoir);
+  cadre.sandbox = ISOLE;
   cadre.src = new URL('web/jeu.html', SITE);
   document.body.append(cadre);
 });
@@ -103,5 +111,21 @@ export const ajouter = async projet => {
   for (let i = 2; prises.has(cle); i++) cle = `${projet.nom} (${i})`;
   await garder({...projet, cle});
   return cle;
+};
+export const empreinte = async ({fichiers}) => {
+  const tout = zipSync(Object.fromEntries(Object.entries(fichiers).sort(([a], [b]) => (a < b ? -1 : 1))), {level: 0, mtime: '2026-01-01'});
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', tout))].join();
+};
+// Un projet venu de la base en ligne remplace sa copie d'ici, sauf si elle a
+// été changée depuis : les deux sont alors gardés.
+export const recevoir = async (projet, lien, nom) => {
+  const enligne = {...lien, nom, empreinte: await empreinte(projet)};
+  const ici = (await faire('readonly', s => s.getAll())).filter(p => p.enligne && p.enligne.id === lien.id);
+  for (const p of ici) {
+    if (await empreinte(p) !== p.enligne.empreinte) continue;
+    await garder({...projet, cle: p.cle, enligne});
+    return {cle: p.cle};
+  }
+  return {cle: await ajouter({...projet, enligne}), aCote: ici.length ? ici[0].cle : null};
 };
 export const adresse = cle => new URL('python/#' + encodeURIComponent(cle), SITE).href;
