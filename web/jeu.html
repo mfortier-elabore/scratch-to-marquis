@@ -111,6 +111,13 @@ const surveiller = action => {
   try { return action(); } finally { limite = Infinity; }
 };
 
+// Si le navigateur refuse les manettes à ce cadre, le jeu croit seulement qu'il
+// n'y en a pas : sans ça, pygame ne démarre pas ses manettes du tout.
+const lireManettes = navigator.getGamepads;
+navigator.getGamepads = () => {
+  try { return lireManettes.call(navigator); } catch (e) { return []; }
+};
+
 // Le piano MIDI, pour le moteur : chaque message devient un seul nombre.
 window.notesDuPiano = [];
 window.pianoBranche = false;

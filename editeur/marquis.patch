@@ -1,6 +1,6 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 000000000..e068e125c
+index 0000000..b3a37cd
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
 @@ -0,0 +1,302 @@
@@ -65,7 +65,7 @@ index 000000000..e068e125c
 +    const scene = element('div', 'position:relative;flex:1;min-height:0;background:#000');
 +    const cadre = element('iframe', 'position:absolute;inset:0;width:100%;height:100%;border:0');
 +    cadre.title = 'Jeu en pygame';
-+    cadre.allow = 'autoplay; gamepad; fullscreen';
++    cadre.allow = 'autoplay *; gamepad *; fullscreen *';
 +    const plein = 'position:absolute;inset:0;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;background:#000;color:#fff';
 +    const etat = element('div', plein, 'Chargement…');
 +    etat.setAttribute('role', 'status');
@@ -307,7 +307,7 @@ index 000000000..e068e125c
 +    })
 +)(MarquisBoutons);
 diff --git a/src/components/menu-bar/menu-bar.css b/src/components/menu-bar/menu-bar.css
-index 444e77c00..fcefe62a2 100644
+index 444e77c..fcefe62 100644
 --- a/src/components/menu-bar/menu-bar.css
 +++ b/src/components/menu-bar/menu-bar.css
 @@ -107,7 +107,7 @@
@@ -320,7 +320,7 @@ index 444e77c00..fcefe62a2 100644
  }
  
 diff --git a/src/components/menu-bar/menu-bar.jsx b/src/components/menu-bar/menu-bar.jsx
-index 46652e1ea..713aba54d 100644
+index 46652e1..713aba5 100644
 --- a/src/components/menu-bar/menu-bar.jsx
 +++ b/src/components/menu-bar/menu-bar.jsx
 @@ -32,6 +32,7 @@ import ChangeUsername from '../../containers/tw-change-username.jsx';
@@ -386,7 +386,7 @@ index 46652e1ea..713aba54d 100644
                  </div>
  
 diff --git a/src/containers/blocks.jsx b/src/containers/blocks.jsx
-index 51f7f2918..cf539882a 100644
+index 51f7f29..cf53988 100644
 --- a/src/containers/blocks.jsx
 +++ b/src/containers/blocks.jsx
 @@ -6,6 +6,7 @@ import PropTypes from 'prop-types';
@@ -406,7 +406,7 @@ index 51f7f2918..cf539882a 100644
          window.ScratchBlocks = this.ScratchBlocks;
          AddonHooks.blockly = this.ScratchBlocks;
 diff --git a/src/containers/tw-security-manager.jsx b/src/containers/tw-security-manager.jsx
-index 93efeb8c1..9bc12f626 100644
+index 93efeb8..9bc12f6 100644
 --- a/src/containers/tw-security-manager.jsx
 +++ b/src/containers/tw-security-manager.jsx
 @@ -2,6 +2,7 @@ import React from 'react';
@@ -427,7 +427,7 @@ index 93efeb8c1..9bc12f626 100644
      url.startsWith('http://localhost:8000/') ||
  
 diff --git a/src/lib/brand.js b/src/lib/brand.js
-index 5e0b0176f..f00da7057 100644
+index 5e0b017..f00da70 100644
 --- a/src/lib/brand.js
 +++ b/src/lib/brand.js
 @@ -1,4 +1,4 @@
@@ -438,7 +438,7 @@ index 5e0b0176f..f00da7057 100644
  };
 diff --git a/src/lib/marquis-python.js b/src/lib/marquis-python.js
 new file mode 100644
-index 000000000..9822dc820
+index 0000000..9822dc8
 --- /dev/null
 +++ b/src/lib/marquis-python.js
 @@ -0,0 +1,127 @@
@@ -571,7 +571,7 @@ index 000000000..9822dc820
 +export {installerPython, utilisePython};
 diff --git a/src/lib/marquis.js b/src/lib/marquis.js
 new file mode 100644
-index 000000000..0199df056
+index 0000000..0199df0
 --- /dev/null
 +++ b/src/lib/marquis.js
 @@ -0,0 +1,4 @@
@@ -580,7 +580,7 @@ index 000000000..0199df056
 +
 +export {EXTENSION_MARQUIS};
 diff --git a/src/lib/vm-manager-hoc.jsx b/src/lib/vm-manager-hoc.jsx
-index 637ba8b45..1749bae1e 100644
+index 637ba8b..1749bae 100644
 --- a/src/lib/vm-manager-hoc.jsx
 +++ b/src/lib/vm-manager-hoc.jsx
 @@ -14,6 +14,7 @@ import {
@@ -607,7 +607,7 @@ index 637ba8b45..1749bae1e 100644
                      this.props.onLoadedProject(this.props.loadingState, this.props.canSave);
                      // Wrap in a setTimeout because skin loading in
 diff --git a/src/playground/render-interface.jsx b/src/playground/render-interface.jsx
-index c6461d015..6901fbdd6 100644
+index c6461d0..6901fbd 100644
 --- a/src/playground/render-interface.jsx
 +++ b/src/playground/render-interface.jsx
 @@ -157,27 +157,20 @@ const Footer = () => (
@@ -642,7 +642,7 @@ index c6461d015..6901fbdd6 100644
          </div>
 diff --git a/static/embedtest.html b/static/embedtest.html
 deleted file mode 100644
-index 546a453f9..000000000
+index 546a453..0000000
 --- a/static/embedtest.html
 +++ /dev/null
 @@ -1,15 +0,0 @@
@@ -663,7 +663,7 @@ index 546a453f9..000000000
 -</html>
 diff --git a/static/embedtestbad.html b/static/embedtestbad.html
 deleted file mode 100644
-index abc2ad89a..000000000
+index abc2ad8..0000000
 --- a/static/embedtestbad.html
 +++ /dev/null
 @@ -1,9 +0,0 @@
@@ -678,7 +678,7 @@ index abc2ad89a..000000000
 -</html>
 diff --git a/static/privacy.html b/static/privacy.html
 deleted file mode 100644
-index a9d7e3f85..000000000
+index a9d7e3f..0000000
 --- a/static/privacy.html
 +++ /dev/null
 @@ -1,121 +0,0 @@
@@ -804,7 +804,7 @@ index a9d7e3f85..000000000
 -    </body>
 -</html>
 diff --git a/webpack.config.js b/webpack.config.js
-index a50472546..2223adf52 100644
+index a504725..2223adf 100644
 --- a/webpack.config.js
 +++ b/webpack.config.js
 @@ -238,7 +238,7 @@ module.exports = [

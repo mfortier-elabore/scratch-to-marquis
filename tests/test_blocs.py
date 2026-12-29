@@ -288,6 +288,15 @@ class Manettes(unittest.TestCase):
         self.assertEqual(self.appuis(axes=(), croix=((1, 1),)), {"droite", "haut"})
         self.assertEqual(self.appuis(numero=2, boutons=(2,)), set())
 
+    def test_manettes_refusees(self):
+        """Dans un navigateur qui refuse les manettes, le jeu se joue au clavier."""
+        jeu = marquis.Jeu()
+        pygame.joystick.quit()
+        jeu._trouver_manettes()
+        self.assertEqual(jeu._appareils, [])
+        self.assertFalse(jeu.joueur(1).manette_appuie("A"))
+        self.assertEqual(jeu.manette("toutes").axe(0), 0)
+
     def test_touches_enfoncees_par_une_manette(self):
         """Un projet fait pour le clavier se joue à la manette, répétition comprise."""
         jeu = marquis.Jeu("essai")

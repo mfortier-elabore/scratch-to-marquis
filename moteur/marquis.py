@@ -2358,7 +2358,9 @@ class Jeu:
         self._demarrer("drapeau", None)
 
     def _trouver_manettes(self):
-        self._appareils = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
+        # Un navigateur peut refuser l'accès aux manettes : on joue alors au clavier.
+        n = pygame.joystick.get_count() if pygame.joystick.get_init() else 0
+        self._appareils = [pygame.joystick.Joystick(i) for i in range(n)]
         for a in self._appareils:
             a.init()
         self._boutons = [_boutons(a) for a in self._appareils]

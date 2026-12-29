@@ -95,7 +95,7 @@ const jouer = () => {
   $('touches').textContent = TOUCHES[projet.nom] || '';
   cadre = document.createElement('iframe');
   cadre.title = 'Jeu';
-  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.allow = 'autoplay *; gamepad *; fullscreen *';
   cadre.sandbox = 'allow-scripts allow-modals'; // le jeu ne voit rien du reste du site
   cadre.src = 'web/jeu.html';
   $('scene').prepend(cadre);

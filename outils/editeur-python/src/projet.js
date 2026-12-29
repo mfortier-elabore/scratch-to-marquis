@@ -154,7 +154,7 @@ const jouer = async () => {
   etat('Chargement…');
   cadre = element('iframe');
   cadre.title = 'Jeu';
-  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.allow = 'autoplay *; gamepad *; fullscreen *';
   cadre.sandbox = projets.ISOLE;
   cadre.src = '../web/jeu.html';
   $('scene').prepend(cadre);
