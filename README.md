@@ -49,10 +49,53 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 | animer marche une fois | `yield from self.animer_une_fois("marche", 10)` |
 | joueur 1 appuie sur A ? | `jeu.joueur(1).appuie("A")` |
 
+| agrandir le monde à 1600 par 360 | `jeu.camera.monde(1600, 360)` |
+| la caméra suit ce sprite | `jeu.camera.suivre(self)` |
+| placer la caméra à x: 0 y: 0 | `jeu.camera.placer(0, 0)` |
+| attacher ce sprite à l'écran | `jeu.camera.fixer(self)` |
+| x de la caméra | `jeu.camera.x` |
+
 - La vitesse est en pas par image. Un clone part avec la vitesse de son original.
 - L'animation « marche » prend les costumes nommés « marche 1 », « marche 2 », et ainsi de suite.
+- Avec la caméra, les positions sont celles du monde, y compris la souris, et « toucher le bord » parle du bord du monde. L'arrière-plan et le stylo restent à l'écran, comme les sprites attachés à l'écran (score, vies). Le drapeau vert remet la caméra à zéro. Exemple : `exemples/grimpette/grimpette.sb3`.
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
+
+## Voir en 3D
+
+Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeux :
+
+| Bloc | Python produit |
+| --- | --- |
+| bâtir les murs de la liste labyrinthe, cases de 40 pas | `jeu.vue3d.murs(jeu.labyrinthe, 40)` |
+| voir en 3D par les yeux de ce sprite | `jeu.vue3d.voir(self)` |
+| revenir à la vue d'en haut | `jeu.vue3d.arreter()` |
+| aller vers l'avant de 3 pas sans traverser les murs | `jeu.vue3d.marcher(self, 3)` |
+| distance du mur devant | `jeu.vue3d.distance_du_mur(self)` |
+
+- Chaque élément de la liste est une rangée de cases : un espace, un point ou un 0 est un passage, tout autre caractère est un mur. Le centre du labyrinthe est à (0, 0).
+- L'arrière-plan nommé « mur 1 » habille les murs 1, « mur 2 » les murs 2, et ainsi de suite. L'arrière-plan courant sert de ciel et de plancher.
+- Les autres sprites se voient de face, debout sur le sol, à leur x et leur y. Ceux attachés à l'écran (score, vies) restent en place.
+- La vue 3D existe seulement en pygame : dès qu'un projet s'en sert, le drapeau vert de l'éditeur le joue en pygame. Exemple : `exemples/labyrinthe/labyrinthe.sb3`.
+
+## Musique et piano
+
+Les blocs **Musique** de Scratch (extensions, en bas à gauche) marchent en pygame et sur le RetroPie, avec les mêmes 21 instruments et 18 tambours : `yield from self.note(60, 0.5)`, `yield from self.tambour(1, 0.25)`, `self.instrument = 12`, `jeu.tempo = 120`.
+
+Un piano ou un clavier MIDI branché en USB se lit avec les blocs Marquis, sur le RetroPie, sous Windows et dans Chrome (qui demande la permission) :
+
+| Bloc | Python produit |
+| --- | --- |
+| quand une note est jouée au piano | `@quand_piano` |
+| note jouée au piano, force de la note | `jeu.piano.note`, `jeu.piano.force` |
+| note 60 enfoncée au piano ? | `jeu.piano.enfoncee(60)` |
+| faire entendre le piano avec mon instrument | `jeu.piano.jouer_avec(self)` |
+
+60 est le do du milieu. Exemple : `exemples/piano/piano.sb3`. Les sons viennent de Scratch (MPL-2.0) et voyagent avec le jeu dans `musique.zip`, seulement s'il fait de la musique.
+
+## Le menu « Mes jeux » du RetroPie
+
+Chaque jeu exporté apporte aussi `mes_jeux.sh`, un menu qui montre tous les jeux en Python de `roms/ports` avec une image de la dernière partie. A ou Start lance un jeu, et le menu revient quand on le quitte. Le même menu sert à tous les jeux : décompresser un nouveau jeu le met à jour.
 
 ## Du Python dans les blocs
 

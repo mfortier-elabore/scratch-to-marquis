@@ -220,6 +220,9 @@ class Projet:
                   "from marquis import *", "",
                   "jeu = Jeu(%s, largeur=%d, hauteur=%d, images_par_seconde=%d%s)" % (
                       litteral_texte(self.nom), r["width"], r["height"], r["framerate"] or 60, options)]
+        tempo = propre(self.cibles[0].json.get("tempo", 60) or 60)
+        if tempo != 60 and any("music_" in b.get("opcode", "") for c in self.cibles for b in c.blocs.values() if isinstance(b, dict)):
+            lignes.append("jeu.tempo = %s" % tempo)
         globales = self.cibles[0].declarations()
         if globales:
             lignes += ["", "# Variables pour tous les sprites"] + globales
@@ -332,8 +335,10 @@ class Projet:
                 options += ", grand=True"
             if m["mode"] == "list":
                 options += ", taille=(%d, %d)" % (m.get("width") or 100, m.get("height") or 200)
-            faits[nom] = (valeur, c, 5 if m.get("x") is None else m["x"],
-                          5 if m.get("y") is None else m["y"], options)
+            # Scratch garde la place des afficheurs comme si la scène était en 480 par 360.
+            x, y = [5 if m.get(k) is None else min(max(m[k] + (self.reglages[d] - t) / 2, 0), self.reglages[d])
+                    for k, d, t in (("x", "width", 480), ("y", "height", 360))]
+            faits[nom] = (valeur, c, x, y, options)
         for c in self.cibles:
             for genre, champ, ops in (("variables", "VARIABLE", ("data_showvariable", "data_hidevariable")),
                                       ("lists", "LIST", ("data_showlist", "data_hidelist"))):
@@ -355,13 +360,16 @@ class Projet:
 
     def exporter(self, sortie):
         code = self.python()  # d'abord : rien n'est écrit si la traduction échoue
-        nom = nom_de_fichier(self.nom, {"marquis"})
+        nom = nom_de_fichier(self.nom, {"marquis", "mes_jeux"})
         dossier = os.path.join(sortie, nom)
         for sous in ("images", "sons"):
             os.makedirs(os.path.join(dossier, sous), exist_ok=True)
         for c in self.cibles:
             c.exporter_medias(dossier)
         shutil.copyfile(MOTEUR, os.path.join(dossier, "marquis.py"))
+        musique = os.path.join(os.path.dirname(MOTEUR), "musique.zip")
+        if MUSIQUE.search(code) and os.path.exists(musique):  # une page web l'ajoute elle-même
+            shutil.copyfile(musique, os.path.join(dossier, "musique.zip"))
         with open(os.path.join(os.path.dirname(MOTEUR), "lancer"), encoding="utf-8") as f:
             ecrire(os.path.join(dossier, "lancer"), f.read())
         ancien = os.path.join(dossier, "lancer.sh")  # son nom d'avant, que RetroPie montrait dans son menu
@@ -371,8 +379,22 @@ class Projet:
         lanceur = os.path.join(sortie, nom + ".sh")
         ecrire(lanceur, LANCEUR.format(nom=nom))
         os.chmod(lanceur, 0o755)
+        ajouter_menu(sortie)
         return os.path.join(dossier, nom + ".py")
 
+
+def ajouter_menu(sortie):
+    """Le menu commun de tous les jeux du dossier : mes_jeux.sh."""
+    moteur, dossier = os.path.dirname(MOTEUR), os.path.join(sortie, "mes_jeux")
+    os.makedirs(dossier, exist_ok=True)
+    for nom in ("mes_jeux.py", "marquis.py", "lancer"):
+        with open(os.path.join(moteur, nom), encoding="utf-8") as f:
+            ecrire(os.path.join(dossier, nom), f.read())
+    ecrire(os.path.join(sortie, "mes_jeux.sh"), LANCEUR.format(nom="mes_jeux"))
+    os.chmod(os.path.join(sortie, "mes_jeux.sh"), 0o755)
+
+
+MUSIQUE = re.compile(r"\b(note|tambour|jouer_avec)\(")  # aussi dans web/jeu.html et outils/editeur-python/src/projets.js
 
 LANCEUR = """#!/bin/bash
 # Lanceur RetroPie. En cas de problème : {nom}/journal.txt
@@ -405,6 +427,11 @@ VALEURS = {
     "sensing_coloristouchingcolor": ("self.touche_couleur({COLOR2!v}, la_mienne={COLOR!v})", "booleen"),
     "operator_round": ("arrondir({NUM})", "nombre"), "operator_length": ("len({STRING!t})", "nombre"),
     "operator_letter_of": ("lettre({LETTER}, {STRING!v})", "texte"),
+    "music_getTempo": ("jeu.tempo", "nombre"),
+    "marquis_noteDuPiano": ("jeu.piano.note", "nombre"), "marquis_forceDuPiano": ("jeu.piano.force", "nombre"),
+    "marquis_pianoEnfonce": ("jeu.piano.enfoncee({N})", "booleen"), "marquis_pianoBranche": ("jeu.piano.branche", "booleen"),
+    "marquis_3dDistance": ("jeu.vue3d.distance_du_mur(self)", "nombre"),
+    "marquis_cameraX": ("jeu.camera.x", "nombre"), "marquis_cameraY": ("jeu.camera.y", "nombre"),
     "marquis_vitesseX": ("self.vx", "nombre"), "marquis_vitesseY": ("self.vy", "nombre"),
     "marquis_appuie": ("jeu.joueur({J!n}).appuie({B!c})", "booleen"),
     "operator_contains": ("contient({STRING1!v}, {STRING2!v})", "booleen"),
@@ -423,6 +450,11 @@ ACTIONS = {
     "pen_clear": "jeu.effacer_tout()", "pen_stamp": "self.tamponner()", "pen_penDown": "self.stylo_bas()",
     "pen_penUp": "self.stylo_haut()", "pen_setPenColorToColor": "self.couleur_stylo({COLOR!v})",
     "pen_setPenSizeTo": "self.taille_stylo = {SIZE}",
+    "music_setInstrument": "self.instrument = {INSTRUMENT!m}", "music_setTempo": "jeu.tempo = {TEMPO}",
+    "marquis_pianoJoue": "jeu.piano.jouer_avec(self)",
+    "marquis_3dVoir": "jeu.vue3d.voir(self)", "marquis_3dArreter": "jeu.vue3d.arreter()",
+    "marquis_monde": "jeu.camera.monde({L}, {H})", "marquis_placerCamera": "jeu.camera.placer({X}, {Y})",
+    "marquis_suivre": "jeu.camera.suivre(self)",
     "marquis_mettreVitesse": "self.vx, self.vy = {X}, {Y}",
     "marquis_propulser": "self.propulser({V}, {D})", "marquis_bouger": "self.bouger()",
     "marquis_rebondir": "self.rebondir({COTE!c}, {P})", "marquis_animer": "self.animer({NOM!t}, {IPS})",
@@ -433,16 +465,28 @@ ATTENTES = {
     "control_wait": "yield attendre({DURATION})", "motion_glidesecstoxy": "yield from self.glisser({SECS}, {X}, {Y})",
     "looks_sayforsecs": "yield from self.dire_pendant({MESSAGE!v}, {SECS})",
     "looks_thinkforsecs": "yield from self.penser_pendant({MESSAGE!v}, {SECS})",
+    "music_playDrumForBeats": "yield from self.tambour({DRUM!m}, {BEATS})",
+    "music_playNoteForBeats": "yield from self.note({NOTE}, {BEATS})",
+    "music_restForBeats": "yield from self.silence({BEATS})",
     "marquis_animerUneFois": "yield from self.animer_une_fois({NOM!t}, {IPS})",
     "sensing_askandwait": "yield from self.demander({QUESTION!v})",
 }
 CHANGEMENTS = {
+    "music_changeTempo": ("jeu.tempo", "TEMPO", "+"),
     "motion_changexby": ("self.x", "DX", "+"), "motion_changeyby": ("self.y", "DY", "+"),
     "motion_turnright": ("self.direction", "DEGREES", "+"), "motion_turnleft": ("self.direction", "DEGREES", "-"),
     "looks_changesizeby": ("self.taille", "CHANGE", "+"), "sound_changevolumeby": ("self.volume", "VOLUME", "+"),
     "marquis_gravite": ("self.vy", "G", "-"),
     "pen_changePenSizeBy": ("self.taille_stylo", "SIZE", "+"),
 }
+# Les numéros des vieux blocs de Scratch 2, vers ceux d'aujourd'hui.
+INSTRUMENTS_MIDI = [1, 1, 1, 1, 2, 2, 4, 4, 17, 17, 17, 16, 19, 16, 17, 17, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 5, 5, 5,
+    5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 8, 8, 8, 8, 8, 7, 8, 19, 8, 8, 8, 8, 15, 15, 15, 19, 9, 9, 9, 9, 9, 9, 9, 9,
+    11, 11, 11, 11, 14, 14, 14, 10, 12, 12, 13, 13, 13, 13, 12, 12, 20, 20, 20, 20, 20, 20, 20, 20, 21, 21, 21,
+    21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 4, 4, 4, 4, 17, 14, 8, 10, 17, 17, 18, 19, 1, 1, 1, 1, 21,
+    21, 21, 21, 21, 21, 21, 21]
+TAMBOURS_MIDI = [2, 2, 3, 1, 8, 1, 2, 6, 2, 6, 2, 5, 2, 2, 4, 2, 5, 4, 5, 7, 4, 11, 4, 17, 5, 13, 13, 14, 14, 14,
+    13, 13, 11, 11, 15, 15, 18, 18, 16, 16, 9, 10, 10, 18, 18, 12, 12]
 EFFETS = {"COLOR": "couleur", "FISHEYE": "fisheye", "WHIRL": "tournoyer", "PIXELATE": "pixelisation",
           "MOSAIC": "mosaïque", "BRIGHTNESS": "luminosité", "GHOST": "fantôme",
           "PITCH": "hauteur", "PAN": "gauche-droite"}
@@ -461,7 +505,7 @@ PROPRIETES = {"x position": "x", "y position": "y", "direction": "direction", "c
 AFFICHES = {"sensing_timer": "chronomètre", "sensing_answer": "réponse", "sensing_mousex": "souris x",
             "sensing_mousey": "souris y", "motion_xposition": "abscisse x", "motion_yposition": "ordonnée y",
             "motion_direction": "direction", "looks_size": "taille", "sound_volume": "volume",
-            "sensing_username": "nom d'utilisateur", "sensing_dayssince2000": "jours depuis 2000",
+            "music_getTempo": "tempo", "sensing_username": "nom d'utilisateur", "sensing_dayssince2000": "jours depuis 2000",
             "sensing_mousedown": "souris pressée ?"}
 SOURIS_UTILE = {"sensing_mousex", "sensing_mousey", "sensing_mousedown", "event_whenthisspriteclicked",
                 "event_whenstageclicked"}
@@ -601,6 +645,9 @@ class Cible:
             if genre in ("c", "n"):  # le choix d'un menu : un texte ou un nombre
                 v = b["fields"][nom][0]
                 return litteral_texte(v) if genre == "c" else str(int(v))
+            if genre == "m":  # un numéro choisi dans un menu, ou calculé
+                m = self.menu(b, nom)
+                return self.num(b, nom, 0) if m is None else str(propre(marquis.nombre(m)))
             if genre == "t":
                 return self.txt(b, nom)
             return self.entree(b, nom, "").texte if genre == "v" else self.num(b, nom, 0)
@@ -609,6 +656,8 @@ class Cible:
     # --- expressions
     def expression(self, b):
         op = b["opcode"]
+        if op == "note":
+            return litteral(b["fields"]["NOTE"][0])
         if op in VALEURS:
             modele, type = VALEURS[op]
             return Code(self.remplir(modele, b), type)
@@ -878,6 +927,28 @@ class Cible:
             return ["self.jouer_son(%s)" % self.choix(b, "SOUND_MENU")]
         if op == "sound_playuntildone":
             return self.attente("yield from self.jouer_son_et_attendre(%s)" % self.choix(b, "SOUND_MENU"))
+        if op == "marquis_3dMurs":
+            nom = b["fields"]["LISTE"][0]
+            cle = self.cle("lists", nom, None)
+            if cle is None:
+                self.probleme("« bâtir les murs » : la liste « %s » n'existe pas" % nom)
+                return []
+            return ["jeu.vue3d.murs(%s, %s)" % (self.projet.variables[cle], self.num(b, "TAILLE", 0))]
+        if op == "marquis_3dMarcher":
+            cote = b["fields"]["COTE"][0].replace("'", " ").split()[-1]
+            return ["jeu.vue3d.marcher(self, %s%s)" % (self.num(b, "PAS", 0), "" if cote == "avant" else ", " + litteral_texte(cote))]
+        if op == "marquis_fixer":
+            return ["jeu.camera.fixer(self%s)" % ("" if b["fields"]["OU"][0] == "à l'écran" else ", False")]
+        if op in ("music_midiPlayDrumForBeats", "music_midiSetInstrument"):
+            nom, table, debut = ("DRUM", TAMBOURS_MIDI, 35) if "Drum" in op else ("INSTRUMENT", INSTRUMENTS_MIDI, 1)
+            e = b["inputs"][nom][1]
+            m = self.menu(b, nom) or (e[1] if isinstance(e, list) and e[0] < 11 else None)
+            if m is not None:
+                i = marquis.arrondir(marquis.nombre(m)) - debut
+                n = table[i] if 0 <= i < len(table) else 3 if table is TAMBOURS_MIDI else 21
+                if table is INSTRUMENTS_MIDI:
+                    return ["self.instrument = %d" % n]
+                return self.attente("yield from self.tambour(%d, %s)" % (n, self.num(b, "BEATS", 0)))
         if op == "marquis_python":
             return self._python(b)
         if op == "sensing_setdragmode":
@@ -1028,6 +1099,8 @@ class Cible:
             return "@quand_clique", "au_clic"
         if op == "control_start_as_clone":
             return "@quand_clone", "devient_clone"
+        if op == "marquis_quandNote":
+            return "@quand_piano", "note_au_piano"
         if op == "event_whenbackdropswitchesto":
             f = champs["BACKDROP"][0]
             return "@quand_fond(%s)" % litteral_texte(f), "fond_" + f

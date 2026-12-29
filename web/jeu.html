@@ -107,6 +107,24 @@ const surveiller = action => {
   try { return action(); } finally { limite = Infinity; }
 };
 
+// Le piano MIDI, pour le moteur : chaque message devient un seul nombre.
+window.notesDuPiano = [];
+window.pianoBranche = false;
+window.brancherPiano = async () => {
+  try {
+    const midi = await navigator.requestMIDIAccess();
+    const ecouter = () => {
+      const entrees = [...midi.inputs.values()];
+      window.pianoBranche = entrees.some(e => e.state === 'connected');
+      for (const e of entrees) e.onmidimessage = ({data: [a, b, c = 0]}) => { if (a < 240) notesDuPiano.push(a << 16 | b << 8 | c); };
+    };
+    midi.onstatechange = ecouter;
+    ecouter();
+  } catch (e) {
+    dire('sortie', 'Le piano MIDI ne répond pas : ' + e.message);
+  }
+};
+
 // projet : un .sb3; ou fichiers : {chemin: octets}, un jeu tout en Python.
 const jouer = async ({nom, projet, fichiers, principal, exporter}) => {
   try {
@@ -115,7 +133,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter}) => {
     py.canvas.setCanvas2D(canvas);
     py.setStdout({batched: t => dire('sortie', t)});
     await py.loadPackage('pygame-ce', {messageCallback: () => {}});
-    for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/lancer']) {
+    for (const f of ['traducteur/traduire.py', 'moteur/marquis.py', 'moteur/mes_jeux.py', 'moteur/lancer']) {
       py.FS.mkdirTree('/ide/' + f.split('/')[0]);
       py.FS.writeFile('/ide/' + f, await octets('../' + f));
     }
@@ -134,6 +152,14 @@ const jouer = async ({nom, projet, fichiers, principal, exporter}) => {
       const resultat = py.globals.get('traduire_projet')(chemin).toJs();
       fichier = resultat[0];
       dire('python', resultat[1]);
+    }
+    // Les instruments de Scratch, seulement si le jeu fait de la musique.
+    const code = fichiers ? Object.keys(fichiers).filter(c => c.endsWith('.py')).map(c => py.FS.readFile('/jeux/' + c, {encoding: 'utf8'})).join('\n')
+      : py.FS.readFile(fichier, {encoding: 'utf8'});
+    if (/\b(note|tambour|jouer_avec)\(/.test(code)) {
+      const musique = await octets('../moteur/musique.zip');
+      py.FS.writeFile('/ide/moteur/musique.zip', musique);
+      py.FS.writeFile(fichier.replace(/[^/]*$/, 'musique.zip'), musique);
     }
     const zip = () => dire('zip', py.globals.get('pour_le_pi')().toJs());
     if (exporter) return zip();

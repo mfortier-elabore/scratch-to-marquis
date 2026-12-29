@@ -30,7 +30,8 @@ const resultat = await page.evaluate(async ([b64, sc, blocs]) => {
   s.appendTo(document.getElementById('p'));
   const vm = s.vm, r = vm.runtime;
   // Aucune manette branchée, sans télécharger l'extension.
-  vm.extensionManager.loadExtensionURL = async () => {};
+  const charger = vm.extensionManager.loadExtensionURL;
+  vm.extensionManager.loadExtensionURL = async id => id === 'music' ? charger.call(vm.extensionManager, id) : undefined;
   vm.extensionManager._loadedExtensions?.set?.('Gamepad', 'x');
   r._primitives.Gamepad_buttonDown = () => false;
   r._primitives.Gamepad_axisValue = () => 0;

@@ -1,6 +1,6 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 0000000..b342f40
+index 0000000..6f933b5
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
 @@ -0,0 +1,205 @@
@@ -58,7 +58,7 @@ index 0000000..b342f40
 +    const scene = element('div', 'position:relative;flex:1;min-height:0;background:#000');
 +    const cadre = element('iframe', 'position:absolute;inset:0;width:100%;height:100%;border:0');
 +    cadre.title = 'Jeu en pygame';
-+    cadre.allow = 'autoplay; gamepad; fullscreen';
++    cadre.allow = 'autoplay; gamepad; midi; fullscreen';
 +    const plein = 'position:absolute;inset:0;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;background:#000;color:#fff';
 +    const etat = element('div', plein, 'Chargement…');
 +    etat.setAttribute('role', 'status');
@@ -341,17 +341,18 @@ index 5e0b017..f00da70 100644
  };
 diff --git a/src/lib/marquis-python.js b/src/lib/marquis-python.js
 new file mode 100644
-index 0000000..a814e49
+index 0000000..9822dc8
 --- /dev/null
 +++ b/src/lib/marquis-python.js
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,127 @@
 +// Les blocs Python de Marquis : leur titre dans l'éditeur, et la fenêtre de
 +// code qui s'ouvre quand on clique sur leur texte ou deux fois sur le bloc.
 +const BLOCS = ['marquis_python', 'marquis_pythonValeur', 'marquis_pythonTest'];
 +const LONGUEUR = 32;
 +
++// La vue en 3D n'existe qu'en pygame, elle aussi.
 +const utilisePython = vm => vm.runtime.targets.some(cible =>
-+    Object.values(cible.blocks._blocks).some(b => BLOCS.includes(b.opcode)));
++    Object.values(cible.blocks._blocks).some(b => BLOCS.includes(b.opcode) || b.opcode.startsWith('marquis_3d')));
 +
 +// Le bloc Python dont ce champ contient le code, ou null.
 +const blocDe = champ => {

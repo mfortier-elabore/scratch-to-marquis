@@ -53,6 +53,189 @@
     return !!s && (m.axes[s[0]] || 0) * s[1] > 0.4;
   };
 
+  // ------------------------------------------------------------------ caméra
+  // Le monde défile, l'arrière-plan, le stylo et les sprites fixés restent en
+  // place. Rien n'est touché dans l'éditeur avant le premier bloc de caméra.
+  const camera = {x: 0, y: 0, monde: null, suivi: null, prete: false};
+  const FIXE = Symbol('marquis fixe');
+  const fixe = cible => cible.isStage || !!cible[FIXE];
+  const remplacer = (objet, nom, faire) => {
+    const avant = objet[nom];
+    objet[nom] = function (...a) { return faire.call(this, (...b) => avant.apply(this, b), ...a); };
+  };
+  // Fait croire à Scratch, le temps d'un calcul, que la scène a la taille du monde.
+  const dansLeMonde = (cible, calcul, vue) => {
+    const r = runtime.renderer, m = cible && fixe(cible) ? null : camera.monde;
+    if (!m && !vue) return calcul();
+    const garde = [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop];
+    const [l, h] = m || [garde[0], garde[1]], x = m ? 0 : camera.x, y = m ? 0 : camera.y;
+    [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop] = [l, h, x - l / 2, x + l / 2, y - h / 2, y + h / 2];
+    try { return calcul(); } finally {
+      [runtime.stageWidth, runtime.stageHeight, r._xLeft, r._xRight, r._yBottom, r._yTop] = garde;
+    }
+  };
+  const enPlace = cible => {
+    if (cible.drawableID === undefined || cible.drawableID === null) return;
+    const k = fixe(cible) ? 1 : 0;
+    runtime.renderer.updateDrawablePosition(cible.drawableID, [cible.x + k * camera.x, cible.y + k * camera.y]);
+  };
+  const toutEnPlace = () => {
+    for (const c of runtime.targets) {
+      if (fixe(c)) enPlace(c);
+      const bulle = c._customState && c._customState['Scratch.looks'];
+      if (bulle && bulle.drawableId !== null && bulle.drawableId !== undefined && runtime.ext_scratch3_looks) runtime.ext_scratch3_looks._positionBubble(c);
+    }
+    const stylo = runtime.ext_pen;
+    if (stylo && stylo._penDrawableId >= 0) runtime.renderer.updateDrawablePosition(stylo._penDrawableId, [camera.x, camera.y]);
+  };
+  const allerCamera = (x, y) => {
+    if (camera.monde) {
+      const [l, h] = [(camera.monde[0] - runtime.stageWidth) / 2, (camera.monde[1] - runtime.stageHeight) / 2];
+      x = Math.min(Math.max(x, -l), l); y = Math.min(Math.max(y, -h), h);
+    }
+    x = Math.round(x); y = Math.round(y);
+    if (x === camera.x && y === camera.y) return;
+    camera.x = x; camera.y = y;
+    toutEnPlace();
+    runtime.requestRedraw();
+  };
+  const preparerCamera = cible => {
+    if (camera.prete || !runtime.renderer) return;
+    camera.prete = true;
+    const r = runtime.renderer, scene = runtime.getTargetForStage();
+    const Cible = Object.getPrototypeOf(scene || cible);
+    const actif = () => runtime.sequencer.activeThread && runtime.sequencer.activeThread.target;
+    const suitLaCamera = () => { const c = actif(); return !(c && !c.isStage && fixe(c)); };
+
+    remplacer(r, 'draw', function (dessiner) {
+      if (!camera.x && !camera.y) return dessiner();
+      const p = this._projection, q = p.slice();
+      q[12] -= camera.x * p[0];
+      q[13] -= camera.y * p[5];
+      this._projection = q;
+      try { dessiner(); } finally { this._projection = p; }
+    });
+    remplacer(r, 'clientSpaceToScratchBounds', (calculer, ...a) => {
+      const b = calculer(...a);
+      b.initFromBounds(b.left + camera.x, b.right + camera.x, b.bottom + camera.y, b.top + camera.y);
+      return b;
+    });
+    // L'image d'un sprite qu'on déplace à la souris dans l'éditeur.
+    remplacer(r, 'extractDrawableScreenSpace', (extraire, id) => {
+      const d = extraire(id);
+      d.x -= camera.x * r.canvas.clientWidth / runtime.stageWidth;
+      d.y += camera.y * r.canvas.clientHeight / runtime.stageHeight;
+      return d;
+    });
+    const cibleDe = id => runtime.targets.find(c => c.drawableID === id);
+    remplacer(r, 'getFencedPositionOfDrawable', (calculer, id, p) => dansLeMonde(cibleDe(id), () => calculer(id, p)));
+    remplacer(r, '_touchingBounds', (calculer, id) => dansLeMonde(null, () => calculer(id), true));
+    // Le stylo dessine sur l'écran, là où on voit le sprite.
+    remplacer(r, 'penLine', (tracer, peau, trait, a, b, c, d) => {
+      const [x, y] = suitLaCamera() ? [camera.x, camera.y] : [0, 0];
+      tracer(peau, trait, a - x, b - y, c - x, d - y);
+    });
+    remplacer(r, 'penPoint', (tracer, peau, trait, a, b) => {
+      const [x, y] = suitLaCamera() ? [camera.x, camera.y] : [0, 0];
+      tracer(peau, trait, a - x, b - y);
+    });
+    remplacer(r, 'penStamp', (tamponner, peau, id) => {
+      const d = r._allDrawables[id], [x, y] = d._position;
+      d.updatePosition([x - camera.x, y - camera.y]);
+      try { tamponner(peau, id); } finally { d.updatePosition([x, y]); }
+    });
+    const souris = runtime.ioDevices.mouse;
+    remplacer(souris, 'getScratchX', lire => lire() + (suitLaCamera() ? camera.x : 0));
+    remplacer(souris, 'getScratchY', lire => lire() + (suitLaCamera() ? camera.y : 0));
+
+    // Un sprite fixé est dessiné ailleurs qu'à sa position : on l'y remet pour les calculs.
+    remplacer(Cible, 'setXY', function (bouger, ...a) {
+      if (!this[FIXE]) return bouger(...a);
+      r.updateDrawablePosition(this.drawableID, [this.x, this.y]);
+      bouger(...a);
+      enPlace(this);
+    });
+    for (const nom of ['updateAllDrawableProperties', 'initDrawable']) {
+      if (Cible[nom]) remplacer(Cible, nom, function (faire, ...a) { faire(...a); if (fixe(this)) enPlace(this); });
+    }
+    remplacer(Cible, 'getBounds', function (calculer) {
+      const b = calculer();
+      if (b && this[FIXE]) b.initFromBounds(b.left - camera.x, b.right - camera.x, b.bottom - camera.y, b.top - camera.y);
+      return b;
+    });
+    remplacer(Cible, 'isTouchingEdge', function (calculer) { return dansLeMonde(this, calculer); });
+    if (runtime.ext_scratch3_motion) {
+      remplacer(runtime.ext_scratch3_motion, '_ifOnEdgeBounce', (rebondir, c) => dansLeMonde(c, () => rebondir(c)));
+    }
+    if (runtime.ext_scratch3_looks) {
+      // La bulle reste dans l'écran, près de l'image du sprite.
+      let enCours = false; // placer une bulle peut la retourner, donc la replacer
+      remplacer(runtime.ext_scratch3_looks, '_positionBubble', (placer, c) => {
+        if (enCours) return placer(c);
+        enCours = true;
+        const bornes = c.getBoundsForBubble, poser = r.updateDrawablePosition;
+        c.getBoundsForBubble = function () {
+          const b = bornes.call(this);
+          b.initFromBounds(b.left - camera.x, b.right - camera.x, b.bottom - camera.y, b.top - camera.y);
+          return b;
+        };
+        r.updateDrawablePosition = function (id, [x, y]) { return poser.call(this, id, [x + camera.x, y + camera.y]); };
+        try { placer(c); } finally { enCours = false; delete c.getBoundsForBubble; r.updateDrawablePosition = poser; }
+      });
+    }
+    runtime.on('AFTER_EXECUTE', () => {
+      if (!camera.suivi) return;
+      if (runtime.targets.includes(camera.suivi)) allerCamera(camera.suivi.x, camera.suivi.y);
+      else camera.suivi = null;
+    });
+  };
+  runtime.on('targetWasCreated', (nouveau, source) => {
+    if (source && source[FIXE]) { nouveau[FIXE] = true; enPlace(nouveau); }
+  });
+  runtime.on('PROJECT_START', () => {
+    if (runtime.targets.some(c => c.blocks.getScripts().some(b => c.blocks.getBlock(b).opcode === 'marquis_quandNote'))) ouvrirPiano();
+    if (!camera.prete) return;
+    camera.monde = camera.suivi = null;
+    for (const c of runtime.targets) if (c[FIXE]) { delete c[FIXE]; enPlace(c); }
+    allerCamera(0, 0);
+  });
+
+  // -------------------------------------------------------------- piano MIDI
+  const piano = {ouvert: false, branche: false, note: 0, force: 0, enfoncees: new Set(), attente: [], cible: null};
+  const ouvrirPiano = async () => {
+    if (piano.ouvert) return;
+    piano.ouvert = true;
+    runtime.on('BEFORE_EXECUTE', () => {
+      if (!piano.attente.length) return;  // une note par image, pour qu'un accord ne perde rien
+      [piano.note, piano.force] = piano.attente.shift();
+      runtime.startHats('marquis_quandNote');
+    });
+    runtime.on('PROJECT_START', () => { piano.cible = null; piano.attente = []; });
+    if (!navigator.requestMIDIAccess) return;
+    try {
+      const midi = await navigator.requestMIDIAccess();
+      const ecouter = () => {
+        const entrees = [...midi.inputs.values()];
+        piano.branche = entrees.some(e => e.state === 'connected');
+        for (const e of entrees) e.onmidimessage = m => recevoirNote(...m.data);
+      };
+      midi.onstatechange = ecouter;
+      ecouter();
+    } catch (e) {
+      console.warn('Piano MIDI :', e);
+    }
+  };
+  const recevoirNote = (etat, note, force = 0) => {
+    if (etat >> 4 === 9 && force) {
+      piano.enfoncees.add(note);
+      piano.attente.push([note, Math.max(1, Math.round(force / 1.27))]);
+      const jouer = piano.cible && runtime._primitives.music_playNoteForBeats;
+      if (jouer) jouer({NOTE: note, BEATS: 1}, {runtime, target: piano.cible, stackFrame: {}, yield () {}});
+    } else if (etat >> 4 === 8 || etat >> 4 === 9) {
+      piano.enfoncees.delete(note);
+    }
+  };
+
   // ------------------------------------------------------ planches de sprites
   const demanderPlanche = () => {
     const cible = vm.editingTarget;
@@ -123,12 +306,35 @@
           '---',
           {opcode: 'appuie', blockType: Scratch.BlockType.BOOLEAN, text: 'joueur [J] appuie sur [B] ?', arguments: {J: menu('joueurs'), B: menu('boutons')}},
           '---',
+          {opcode: 'monde', blockType: C, text: 'agrandir le monde à [L] par [H]', arguments: {L: n(1600), H: n(360)}},
+          {opcode: 'suivre', blockType: C, text: 'la caméra suit ce sprite'},
+          {opcode: 'placerCamera', blockType: C, text: 'placer la caméra à x: [X] y: [Y]', arguments: {X: n(0), Y: n(0)}},
+          {opcode: 'fixer', blockType: C, text: 'attacher ce sprite [OU]', arguments: {OU: menu('attaches')}},
+          {opcode: 'cameraX', blockType: R, text: 'x de la caméra'},
+          {opcode: 'cameraY', blockType: R, text: 'y de la caméra'},
+          '---',
+          {opcode: '3dMurs', blockType: C, text: 'bâtir les murs de la liste [LISTE], cases de [TAILLE] pas', arguments: {LISTE: menu('listes'), TAILLE: n(40)}},
+          {opcode: '3dVoir', blockType: C, text: 'voir en 3D par les yeux de ce sprite'},
+          {opcode: '3dArreter', blockType: C, text: 'revenir à la vue d\'en haut'},
+          {opcode: '3dMarcher', blockType: C, text: 'aller vers [COTE] de [PAS] pas sans traverser les murs', arguments: {COTE: menu('cotes3d'), PAS: n(3)}},
+          {opcode: '3dDistance', blockType: R, text: 'distance du mur devant'},
+          '---',
+          {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
+          {opcode: 'noteDuPiano', blockType: R, text: 'note jouée au piano'},
+          {opcode: 'forceDuPiano', blockType: R, text: 'force de la note'},
+          {opcode: 'pianoEnfonce', blockType: Scratch.BlockType.BOOLEAN, text: 'note [N] enfoncée au piano ?', arguments: {N: {type: Scratch.ArgumentType.NOTE, defaultValue: 60}}},
+          {opcode: 'pianoBranche', blockType: Scratch.BlockType.BOOLEAN, text: 'piano branché ?'},
+          {opcode: 'pianoJoue', blockType: C, text: 'faire entendre le piano avec mon instrument'},
+          '---',
           {opcode: 'python', blockType: C, text: 'Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: '# mon code'}}},
           {opcode: 'pythonValeur', blockType: R, text: 'valeur Python [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.x + 10'}}},
           {opcode: 'pythonTest', blockType: Scratch.BlockType.BOOLEAN, text: 'Python [CODE] ?', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'self.y > 0'}}}
         ],
         menus: {
           cotes: {acceptReporters: false, items: ['haut', 'bas', 'gauche', 'droite']},
+          cotes3d: {acceptReporters: false, items: ['l\'avant', 'l\'arrière', 'la gauche', 'la droite']},
+          listes: {acceptReporters: false, items: 'listes'},
+          attaches: {acceptReporters: false, items: ['à l\'écran', 'au monde']},
           joueurs: {acceptReporters: false, items: ['1', '2', '3', '4']},
           boutons: {acceptReporters: false, items: ['gauche', 'droite', 'haut', 'bas', 'A', 'B', 'X', 'Y', 'Start', 'Select', 'L', 'R']}
         }
@@ -154,6 +360,49 @@
     }
     vitesseX (_, {target}) { return etat(target).vx; }
     vitesseY (_, {target}) { return etat(target).vy; }
+
+    monde ({L, H}, {target}) {
+      preparerCamera(target);
+      camera.monde = [Math.max(nombre(L), runtime.stageWidth), Math.max(nombre(H), runtime.stageHeight)];
+      allerCamera(camera.x, camera.y);
+    }
+    suivre (_, {target}) { preparerCamera(target); camera.suivi = target; }
+    placerCamera ({X, Y}, {target}) { preparerCamera(target); camera.suivi = null; allerCamera(nombre(X), nombre(Y)); }
+    fixer ({OU}, {target}) {
+      if (target.isStage) return;
+      preparerCamera(target);
+      target[FIXE] = OU !== 'au monde';
+      enPlace(target);
+      runtime.requestRedraw();
+    }
+    // La vue en 3D se joue seulement en pygame, comme le Python : ici, on voit
+    // les sprites d'en haut.
+    listes () {
+      const cibles = [runtime.getTargetForStage(), runtime.getEditingTarget()];
+      const noms = cibles.flatMap(c => c ? Object.values(c.variables).filter(v => v.type === 'list').map(v => v.name) : []);
+      return noms.length ? [...new Set(noms)] : ['labyrinthe'];
+    }
+    '3dMurs' () {}
+    '3dVoir' () {}
+    '3dArreter' () {}
+    '3dMarcher' ({COTE, PAS}, {target}) {
+      const a = (target.direction + {arrière: 180, gauche: -90, droite: 90, avant: 0}[COTE.split(/['’ ]/).pop()]) * Math.PI / 180;
+      target.setXY(target.x + nombre(PAS) * Math.sin(a), target.y + nombre(PAS) * Math.cos(a));
+    }
+    '3dDistance' () { return 0; }
+
+    noteDuPiano () { ouvrirPiano(); return piano.note; }
+    forceDuPiano () { ouvrirPiano(); return piano.force; }
+    pianoEnfonce ({N}) { ouvrirPiano(); return piano.enfoncees.has(Math.round(nombre(N))); }
+    pianoBranche () { ouvrirPiano(); return piano.branche; }
+    pianoJoue (_, {target}) {
+      ouvrirPiano();
+      piano.cible = target;
+      if (!runtime._primitives.music_playNoteForBeats) Scratch.vm.extensionManager.loadExtensionURL('music');
+    }
+
+    cameraX () { return camera.x; }
+    cameraY () { return camera.y; }
 
     animer ({NOM, IPS}, {target}) {
       const e = etat(target), nom = texte(NOM), liste = images(target, nom);

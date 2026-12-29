@@ -86,14 +86,14 @@ class Pong(unittest.TestCase):
         p = json.loads(contenu["project.json"])
         for b in p["targets"][1]["blocks"].values():
             if b["opcode"] == "looks_hide":
-                b["opcode"] = "music_playDrumForBeats"
+                b["opcode"] = "wedo2_motorOn"
         contenu["project.json"] = json.dumps(p).encode()
         with tempfile.TemporaryDirectory() as d:
             chemin = os.path.join(d, "x.sb3")
             with zipfile.ZipFile(chemin, "w") as z:
                 for n, v in contenu.items():
                     z.writestr(n, v)
-            with self.assertRaisesRegex(traduire.ErreurTraduction, "Balle : bloc music_playDrumForBeats"):
+            with self.assertRaisesRegex(traduire.ErreurTraduction, "Balle : bloc wedo2_motorOn"):
                 traduire.Projet(chemin).exporter(os.path.join(d, "sortie"))
             self.assertFalse(os.path.exists(os.path.join(d, "sortie")))
 

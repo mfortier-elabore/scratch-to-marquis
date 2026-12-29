@@ -1,9 +1,9 @@
 // Les jeux tout en Python : leur fichier (le même .zip que pour le RetroPie),
 // et leur copie gardée par le navigateur.
-import {unzipSync, zipSync, strToU8} from 'fflate';
+import {unzipSync, zipSync, strToU8, strFromU8} from 'fflate';
 
 const SITE = new URL('../../../', import.meta.url);
-const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
+const TEMPORAIRES = /(^|\/)(__pycache__|\.|marquis\.py$|musique\.zip$|vignette\.png$|lancer(\.sh)?$|journal\.txt$|mesure\.txt$|appareil\.txt$)/;
 
 // Un projet : {nom, fichiers: {'casse_briques/images/x.png': octets}, origine}.
 // Son code est dans nom/nom.py; origine est le .sb3 d'avant la bascule.
@@ -16,7 +16,7 @@ export const lireZip = octets => {
   } catch (e) {
     throw new Error('Ce fichier .zip est illisible.');
   }
-  const trouve = Object.keys(contenu).map(c => c.match(/^(.*\/)?([^/]+)\/\2\.py$/)).find(Boolean);
+  const trouve = Object.keys(contenu).map(c => c.match(/^(.*\/)?(?!mes_jeux\/)([^/]+)\/\2\.py$/)).find(Boolean);
   if (!trouve) throw new Error('Ce fichier .zip ne contient pas un jeu en Python de Marquis.');
   const [, avant = '', nom] = trouve;
   const projet = {nom, fichiers: {}, origine: null};
@@ -29,15 +29,21 @@ export const lireZip = octets => {
   return projet;
 };
 
+const avecMusique = fichiers => Object.entries(fichiers)
+  .some(([chemin, donnees]) => chemin.endsWith('.py') && /\b(note|tambour|jouer_avec)\(/.test(strFromU8(donnees)));
+
 // Le jeu complet, avec le moteur à jour. Décompressé dans roms/ports, il est prêt.
 export const ecrireZip = async (projet, avecOrigine) => {
   const {nom, fichiers, origine} = projet;
   const prendre = async f => new Uint8Array(await (await fetch(new URL(f, SITE))).arrayBuffer());
-  const [moteur, lancer] = await Promise.all([prendre('moteur/marquis.py'), prendre('moteur/lancer')]);
+  const [moteur, lancer, menu] = await Promise.all(['marquis.py', 'lancer', 'mes_jeux.py'].map(f => prendre('moteur/' + f)));
+  const lanceur = nom => [strToU8(`#!/bin/bash\n# Lanceur RetroPie. En cas de problème : ${nom}/journal.txt\nbash "$(dirname "$0")/${nom}/lancer" ${nom}\n`), {os: 3, attrs: 0o100755 << 16}];
   const contenu = {
-    [`${nom}.sh`]: [strToU8(`#!/bin/bash\n# Lanceur RetroPie. En cas de problème : ${nom}/journal.txt\nbash "$(dirname "$0")/${nom}/lancer" ${nom}\n`), {os: 3, attrs: 0o100755 << 16}],
-    ...fichiers, [`${nom}/marquis.py`]: moteur, [`${nom}/lancer`]: lancer
+    [`${nom}.sh`]: lanceur(nom), ...fichiers, [`${nom}/marquis.py`]: moteur, [`${nom}/lancer`]: lancer,
+    // Le menu commun de tous les jeux du dossier ports.
+    'mes_jeux.sh': lanceur('mes_jeux'), 'mes_jeux/mes_jeux.py': menu, 'mes_jeux/marquis.py': moteur, 'mes_jeux/lancer': lancer
   };
+  if (avecMusique(fichiers)) contenu[`${nom}/musique.zip`] = [await prendre('moteur/musique.zip'), {level: 0}];
   if (avecOrigine && origine) contenu[`${nom}/blocs.sb3`] = origine;
   return zipSync(contenu, {level: 6});
 };

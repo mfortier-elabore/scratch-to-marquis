@@ -231,7 +231,8 @@ class Projet:
         if "marquis" in extensions:  # les blocs voyagent avec le projet
             with open(MARQUIS, "rb") as f:
                 urls["marquis"] = "data:application/javascript;base64," + base64.b64encode(f.read()).decode()
-        projet = {"targets": cibles, "monitors": list(moniteurs), "extensions": list(extensions),
+        projet = {"targets": cibles, "monitors": [
+            dict(m, x=m["x"] + (480 - largeur) / 2, y=m["y"] + (360 - hauteur) / 2) for m in moniteurs], "extensions": list(extensions),
                   "extensionURLs": urls,
                   "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": ""}}
         with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
@@ -287,6 +288,22 @@ def animer_une_fois(nom, ips): return B("marquis_animerUneFois", NOM=nom, IPS=ip
 def appuie(joueur, b): return B("marquis_appuie", {"J": str(joueur), "B": b})
 def vitesse_x(): return B("marquis_vitesseX")
 def vitesse_y(): return B("marquis_vitesseY")
+def monde(l, h): return B("marquis_monde", L=l, H=h)
+def placer_camera(x, y): return B("marquis_placerCamera", X=x, Y=y)
+def suivre(): return B("marquis_suivre")
+def fixer(ou="à l'écran"): return B("marquis_fixer", {"OU": ou})
+def camera_x(): return B("marquis_cameraX")
+def camera_y(): return B("marquis_cameraY")
+def temps_de(op, nom, v, temps): return B("music_" + op, **{nom: v, "BEATS": temps})
+def note_musique(n, temps): return temps_de("playNoteForBeats", "NOTE", Menu("note", {"NOTE": str(n)}) if isinstance(n, (int, str)) else n, temps)
+def tambour(n, temps): return temps_de("playDrumForBeats", "DRUM", Menu("music_menu_DRUM", {"DRUM": str(n)}) if isinstance(n, int) else n, temps)
+def silence(temps): return B("music_restForBeats", BEATS=temps)
+def instrument(n): return B("music_setInstrument", INSTRUMENT=Menu("music_menu_INSTRUMENT", {"INSTRUMENT": str(n)}) if isinstance(n, int) else n)
+def tempo(n): return B("music_setTempo", TEMPO=n)
+def murs(nom, taille): return B("marquis_3dMurs", {"LISTE": nom}, TAILLE=taille)
+def voir_en_3d(): return B("marquis_3dVoir")
+def marcher(pas, cote="l'avant"): return B("marquis_3dMarcher", {"COTE": cote}, PAS=pas)
+def distance_du_mur(): return B("marquis_3dDistance")
 def python(code): return B("marquis_python", CODE=code)
 def valeur_python(code): return B("marquis_pythonValeur", CODE=code)
 def test_python(code): return B("marquis_pythonTest", CODE=code)

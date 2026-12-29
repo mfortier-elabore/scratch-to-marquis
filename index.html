@@ -50,6 +50,9 @@
     <a class="ouvrir second" href="python/">Écrire en Python</a>
     <span>ou essayer</span>
     <button data-exemple="exemples/canons/canons.sb3">Canons</button>
+    <button data-exemple="exemples/grimpette/grimpette.sb3">Grimpette</button>
+    <button data-exemple="exemples/labyrinthe/labyrinthe.sb3">Labyrinthe 3D</button>
+    <button data-exemple="exemples/piano/piano.sb3">Piano</button>
     <button data-exemple="exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
     <button data-exemple="exemples/pong/pong.sb3">Pong</button>
   </div>
@@ -91,7 +94,7 @@ const jouer = () => {
   $('touches').textContent = TOUCHES[projet.nom] || '';
   cadre = document.createElement('iframe');
   cadre.title = 'Jeu';
-  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.allow = 'autoplay; gamepad; midi; fullscreen';
   cadre.src = 'web/jeu.html';
   $('scene').prepend(cadre);
 };

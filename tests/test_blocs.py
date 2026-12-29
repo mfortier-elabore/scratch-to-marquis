@@ -9,6 +9,7 @@ import zipfile
 import collections
 import base64
 import gzip
+import importlib.util
 import json
 import os
 import sys
@@ -50,13 +51,202 @@ class CommeTurboWarp(unittest.TestCase):
     def test_canons(self):
         self.comparer(os.path.join(RACINE, "exemples", "canons", "canons.sb3"), "canons")
 
+    def test_camera(self):
+        self.comparer(os.path.join(ICI, "camera.sb3"), "camera")
+
+    def test_grimpette(self):
+        self.comparer(os.path.join(RACINE, "exemples", "grimpette", "grimpette.sb3"), "grimpette")
+
+    def test_musique(self):
+        """Les notes arrivent au même moment, à deux images près."""
+        images, scenario = reference("musique")
+        voulu = images[-1][1]["Stage/notes"]
+        obtenu = comparer.jouer(os.path.join(ICI, "musique.sb3"), scenario)[-1][1]["Stage/notes"]
+        self.assertEqual(len(obtenu), len(voulu))
+        for a, b in zip(sorted(map(float, obtenu)), sorted(map(float, voulu))):
+            self.assertAlmostEqual(a, b, delta=0.07)
+
+    def test_labyrinthe(self):
+        """Le joueur avance jusqu'au mur au bout du couloir, sans le traverser."""
+        etats = comparer.jouer(os.path.join(RACINE, "exemples", "labyrinthe", "labyrinthe.sb3"), {
+            "images": 200, "cadence": 30, "touches": [[5, 145, "haut"]]})
+        x, y = etats[-1][0]["Joueur"][0][:2]
+        self.assertEqual(x, -260)
+        self.assertTrue(66 < y < 70, y)
+
     def test_syntaxe_python_37(self):
         with tempfile.TemporaryDirectory() as d:
             for projet in (os.path.join(ICI, "temoins.sb3"), os.path.join(ICI, "marquis.sb3"),
+                           os.path.join(ICI, "camera.sb3"), os.path.join(ICI, "musique.sb3"),
                            os.path.join(RACINE, "exemples", "canons", "canons.sb3"),
                            os.path.join(RACINE, "exemples", "casse-briques", "casse_briques.sb3")):
                 with open(traduire.Projet(projet).exporter(d), encoding="utf-8") as f:
                     ast.parse(f.read(), feature_version=(3, 7))
+
+
+class Musique(unittest.TestCase):
+    """Les vrais sons de musique.zip et un faux piano."""
+
+    def setUp(self):
+        pygame.mixer.init(44100, -16, 2, 512)
+        self.jeu = marquis.Jeu("essai")
+        self.sprite = marquis.Sprite.__new__(marquis.Sprite)
+        self.sprite._instrument, self.sprite._volume = 1, 80
+
+    def tearDown(self): pygame.mixer.quit()
+
+    def frequence(self, son, taux=44100):
+        """Compte les passages par zéro du début de la note."""
+        voie = memoryview(son.get_raw()).cast("h")[::2].tolist()[taux // 10:taux // 10 + taux // 5]
+        sommet = max(voie) / 3
+        n, haut = 0, False
+        for v in voie:
+            if not haut and v > sommet:
+                n, haut = n + 1, True
+            elif haut and v < -sommet:
+                haut = False
+        return n * 5
+
+    def test_hauteur_des_notes(self):
+        m = self.jeu._musique
+        for rapide in (marquis.audioop, None):
+            marquis.audioop, garde = rapide, marquis.audioop
+            m._notes.clear()
+            try:
+                for note in (62, 65, 72):  # la flûte, au-dessus de son do
+                    self.assertAlmostEqual(self.frequence(m._a_la_hauteur(13, (60,), note, 1)),
+                                           440 * 2 ** ((note - 69) / 12), delta=8)
+            finally:
+                marquis.audioop = garde
+
+    def test_tous_les_instruments(self):
+        m = self.jeu._musique
+        for i, (_, notes) in enumerate(marquis.INSTRUMENTS):
+            for n in notes:
+                self.assertIsNotNone(m._enregistre("%d-%d" % (i + 1, n)))
+        for i in range(18):
+            self.assertIsNotNone(m._enregistre("t-%d" % (i + 1)))
+
+    def test_message_midi_en_morceaux(self):
+        recus, reste = [], [0, []]
+        for bout in (b"\x40\x90\x3c", b"\x64\xf8\x40", b"\x7f\x3c\x00\xc0\x05\x80\x40\x00"):
+            recus += marquis.Piano._decoder(reste, bout)
+        self.assertEqual(recus, [(0x90, 60, 100), (0x90, 64, 127), (0x90, 60, 0), (0xC0, 5, 0), (0x80, 64, 0)])
+
+    def test_accord(self):
+        jeu, p, vus = self.jeu, self.jeu.piano, []
+        messages = [(0x90, 60, 127), (0x90, 64, 64), (0x80, 60, 0)]
+        p._ouvert, p._recevoir = True, lambda: [messages.pop(0) for _ in messages[:]]
+        jeu._demarrer = lambda genre, valeur: vus.append((genre, p.note, p.force))
+        jeu.piano.jouer_avec(self.sprite)
+        for _ in range(3):
+            p._avancer()
+        self.assertEqual(vus, [("piano", 60, 100), ("piano", 64, 50)])
+        self.assertTrue(p.enfoncee(64))
+        self.assertFalse(p.enfoncee(60))
+        self.assertEqual([n[2] for n in jeu._musique._en_cours], [0, marquis.math.inf])
+
+
+class VueEn3D(unittest.TestCase):
+    def setUp(self):
+        self.ouvert = Jouet(["111111", "1  2 1", "1 11 1", "1    1", "111111"])
+
+    def test_distances(self):
+        jeu, oeil = self.ouvert.jeu, self.ouvert.oeil
+        oeil.aller_a(-60, 40)  # la case en haut à gauche
+        for direction, voulu in ((90, 60), (0, 20), (-90, 20), (180, 100)):
+            oeil.direction = direction
+            self.assertAlmostEqual(jeu.vue3d.distance_du_mur(oeil), voulu)
+        self.assertEqual(jeu.vue3d.mur_a(20, 40), "2")
+        self.assertEqual(jeu.vue3d.mur_a(-60, 40), "")
+        self.assertEqual(jeu.vue3d.mur_a(9999, 0), "")
+
+    def test_murs_solides(self):
+        jeu, oeil = self.ouvert.jeu, self.ouvert.oeil
+        oeil.aller_a(-60, 40)
+        oeil.direction = 90
+        jeu.vue3d.marcher(oeil, 500)
+        self.assertTrue(-13 < oeil.x <= -8, oeil.x)
+        jeu.vue3d.marcher(oeil, 10, "arrière")
+        self.assertTrue(-23 < oeil.x <= -18, oeil.x)
+        oeil.aller_a(-60, 40)
+        oeil.direction = 150  # en biais : il longe le mur jusqu'en bas
+        for _ in range(100):
+            jeu.vue3d.marcher(oeil, 3)
+        self.assertTrue(-52 < oeil.y + 0 <= -40, oeil.y)
+
+    def test_un_mur_cache_un_sprite(self):
+        jeu, oeil, cible = self.ouvert.jeu, self.ouvert.oeil, self.ouvert.cible
+        jeu.vue3d.voir(oeil)
+        oeil.aller_a(-60, -40)
+        oeil.direction = 90
+        cible.aller_a(60, -40)
+        self.assertTrue(self.ouvert.voit_la_cible())
+        oeil.aller_a(-60, 40)
+        cible.aller_a(60, 40)  # derrière le mur 2
+        self.assertFalse(self.ouvert.voit_la_cible())
+        jeu.vue3d.arreter()
+        self.assertTrue(self.ouvert.voit_la_cible())
+
+    def tearDown(self): marquis.fermer()
+
+
+class Jouet:
+    """Un petit jeu ouvert : un oeil, une cible rose et des murs."""
+
+    def __init__(self, murs):
+        rose = pygame.Surface((20, 20), pygame.SRCALPHA)
+        rose.fill((255, 0, 200))
+        with tempfile.TemporaryDirectory() as d:
+            pygame.image.save(rose, os.path.join(d, "rose.png"))
+            classes = [type(nom, (base,), {"nom": nom, "costumes": [marquis.Costume("rose", "rose.png", centre=(10, 10))]
+                                           if nom != "Fond" else [marquis.Costume("fond", "fond.png", centre=(160, 120))]})
+                       for nom, base in (("Fond", marquis.Scene), ("Oeil", marquis.Sprite), ("Cible", marquis.Sprite))]
+            pygame.image.save(pygame.Surface((320, 240)), os.path.join(d, "fond.png"))
+            self.jeu = marquis.Jeu("essai", 320, 240)
+            self.jeu.preparer(classes, d)
+        self.oeil, self.cible = self.jeu.sprites[1:]
+        self.oeil.taille = 10
+        self.jeu.vue3d.murs(murs, 40)
+
+    def voit_la_cible(self):
+        self.jeu.dessiner()
+        e = self.jeu.ecran
+        return any(e.get_at((x, y))[:3] == (255, 0, 200) for x in range(0, 320, 4) for y in range(0, 240, 4))
+
+
+class MenuCommun(unittest.TestCase):
+    def test_choisir_un_jeu(self):
+        with tempfile.TemporaryDirectory() as d:
+            for projet in ("canons/canons", "pong/pong", "grimpette/grimpette"):
+                traduire.Projet(os.path.join(RACINE, "exemples", projet + ".sb3")).exporter(d)
+            for nom, contenu in (("GalacticPongLauncher", "source venv/bin/activate\npython main.py"),
+                                 ("doom", '"/opt/retropie/runcommand.sh" 0 _PORT_ doom')):
+                with open(os.path.join(d, nom + ".sh"), "w") as f:
+                    f.write("#!/bin/bash\n" + contenu + "\n")
+            menu = importlib.util.spec_from_file_location("mes_jeux", os.path.join(d, "mes_jeux", "mes_jeux.py"))
+            m = importlib.util.module_from_spec(menu)
+            menu.loader.exec_module(m)
+            essai = m.Menu()
+            self.assertEqual([j.titre for j in essai.jeux], ["Canons", "Galactic Pong", "Grimpette", "Pong"])
+            essai.ouvrir()
+            # Le premier appui vient du jeu qu'on quitte : il ne compte pas.
+            suite = [{"A"}, set(), {"droite"}, set(), {"bas"}, set(), {"Start"}, set()]
+            essai.jeu.joueur = lambda n: type("J", (), {
+                "manette_appuie": lambda s, b: False, "appuie": lambda s, b: b in suite[0]})()
+            vrai = essai.appuis
+
+            def appuis():
+                try:
+                    return vrai()
+                finally:
+                    suite.pop(0)
+            essai.appuis = appuis
+            self.assertEqual(essai.choisir().nom, "pong")
+            lances, m.subprocess.call = [], lambda commande, **_: lances.append(commande) or 0
+            essai.jouer(essai.jeux[3])
+            self.assertEqual(lances, [["bash", os.path.join(d, "pong.sh")]])
+            self.assertEqual(m.Menu().choix, 3)
 
 
 class Manettes(unittest.TestCase):
