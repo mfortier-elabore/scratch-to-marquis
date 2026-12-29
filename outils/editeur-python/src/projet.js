@@ -191,11 +191,14 @@ const choisi = async e => {
   e.target.value = '';
   if (f) ouvrir(f.name, new Uint8Array(await f.arrayBuffer()));
 };
-// Les projets en ligne, si la base est configurée (web/enligne/config.js).
+// Les projets en ligne (web/enligne/config.js).
 const enLigne = import('./enligne.js');
+enLigne.catch(() => {}); // dit au moment du clic
 const ouvrirEnLigne = async () => {
   if (projet) await garder();
-  (await enLigne).ouvrir({
+  const m = await enLigne.catch(() => null);
+  if (!m || !await m.disponible.catch(() => false)) return alert('Les projets en ligne n\'ont pas pu charger. Vérifie Internet, puis recharge la page avec Ctrl + Maj + R.');
+  m.ouvrir({
     genre: 'python', nom: projet ? (projet.enligne || {}).nom || projet.cle : '', lien: projet && projet.enligne,
     octets: projet && (() => projets.compacter(projet)),
     surEnregistre: async (lien, nom) => {
@@ -217,7 +220,6 @@ $('ouvrir').onchange = choisi;
 $('fermer').onclick = () => accueil();
 $('enregistrer').onclick = enregistrer;
 for (const b of document.querySelectorAll('.enligne')) b.onclick = ouvrirEnLigne;
-enLigne.then(m => m.disponible).then(oui => { for (const b of document.querySelectorAll('.enligne')) b.hidden = !oui; }).catch(() => {});
 $('jouer').onclick = jouer;
 $('arreter').onclick = () => { arreter(); editeur.monaco.focus(); };
 $('plein').onclick = () => cadre && $('scene').requestFullscreen().then(() => cadre.focus());
@@ -247,7 +249,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) garde
 pret.then(oui => { $('aide').textContent = oui ? '' : 'L\'aide n\'a pas pu charger. Le code reste utilisable.'; });
 
 (async () => {
+  const demande = new URLSearchParams(location.search).has('enligne'); // depuis l'éditeur de blocs
   const cle = decodeURIComponent(location.hash.slice(1));
   const p = cle && await projets.reprendre(cle).catch(() => null);
-  if (p) montrer(p); else accueil();
+  if (p) montrer(p); else await accueil();
+  if (demande) ouvrirEnLigne();
 })();

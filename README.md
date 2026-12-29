@@ -119,7 +119,7 @@ Dans l'éditeur de blocs, **Passer en Python** traduit le jeu entier et l'ouvre 
 
 Le bouton **En ligne** des deux éditeurs enregistre un projet dans une base Supabase et l'ouvre ailleurs, avec le même courriel et le même mot de passe. Seuls les fichiers qui ont changé sont envoyés. Si le projet a changé sur un autre appareil entre-temps, l'éditeur demande quoi garder. La corbeille permet de reprendre un projet jeté.
 
-Le bouton n'apparaît que si `web/enligne/config.js` contient l'adresse et la clé publique d'une base. Pour en créer une :
+L'adresse et la clé publique de la base sont dans `web/enligne/config.js`. Pour en créer une :
 
 1. Créer un projet gratuit sur [supabase.com](https://supabase.com/dashboard).
 2. **SQL Editor** : coller tout `web/enligne/base.sql`, puis **Run**.

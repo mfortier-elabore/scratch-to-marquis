@@ -1,9 +1,9 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 000000000..cae6d7205
+index 000000000..e068e125c
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,302 @@
 +// Marquis : joue le projet en pygame, ou l'exporte pour le RetroPie.
 +import React from 'react';
 +import PropTypes from 'prop-types';
@@ -180,7 +180,6 @@ index 000000000..cae6d7205
 +class MarquisBoutons extends React.Component {
 +    constructor (props) {
 +        super(props);
-+        this.state = {enLigne: null};
 +        this.lien = null; // le projet en ligne d'où vient celui-ci
 +        this.oublierLien = () => {
 +            this.lien = null;
@@ -191,11 +190,9 @@ index 000000000..cae6d7205
 +        this.python = () => passerEnPython(this.props.vm, this.props.titre);
 +    }
 +    componentDidMount () {
-+        // Le bouton « En ligne » apparaît quand la base est configurée (web/enligne/config.js).
-+        module('enligne').then(async m => {
-+            if (await m.disponible) this.setState({enLigne: m});
-+        })
-+            .catch(() => {});
++        // La page d'accueil mène ici avec ?enligne.
++        this.demande = new URLSearchParams(location.search).has('enligne');
++        this.ouvrirSiDemande();
 +        this.props.vm.runtime.on('PROJECT_LOADED', this.oublierLien);
 +        // Le moteur de Scratch ne sait pas rouler du Python : dès qu'il y en a,
 +        // le drapeau vert joue le projet en pygame.
@@ -203,14 +200,29 @@ index 000000000..cae6d7205
 +        this.drapeau = vm.greenFlag;
 +        vm.greenFlag = () => (utilisePython(vm) ? this.jouer() : this.drapeau.call(vm));
 +    }
++    componentDidUpdate () {
++        this.ouvrirSiDemande();
++    }
 +    componentWillUnmount () {
 +        this.props.vm.runtime.off('PROJECT_LOADED', this.oublierLien);
 +        this.props.vm.greenFlag = this.drapeau;
 +    }
-+    ouvrirEnLigne () {
++    ouvrirSiDemande () {
++        if (!this.demande || !this.props.pret) return;
++        this.demande = false;
++        this.ouvrirEnLigne();
++    }
++    async ouvrirEnLigne () {
 +        const vm = this.props.vm;
++        const m = await module('enligne').catch(() => null);
++        if (!m || !await m.disponible.catch(() => false)) {
++            // eslint-disable-next-line no-alert
++            alert('Les projets en ligne n\'ont pas pu charger. ' +
++                'Vérifie Internet, puis recharge la page avec Ctrl + Maj + R.');
++            return;
++        }
 +        vm.stopAll();
-+        this.state.enLigne.ouvrir({
++        m.ouvrir({
 +            genre: 'blocs',
 +            nom: nomDuFichier(this.props.titre).slice(0, -4),
 +            lien: this.lien,
@@ -240,10 +252,10 @@ index 000000000..cae6d7205
 +    render () {
 +        return (
 +            <div style={{display: 'flex', gap: '8px'}}>
-+                {this.state.enLigne && <Button
++                <Button
 +                    className={styles.feedbackButton}
 +                    onClick={this.enLigne}
-+                >{'En ligne'}</Button>}
++                >{'En ligne'}</Button>
 +                <Button
 +                    className={styles.feedbackButton}
 +                    onClick={this.jouer}

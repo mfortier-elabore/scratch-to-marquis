@@ -28,6 +28,7 @@ const STYLE = `
 .marquis-enligne .rangee .nom:hover:enabled { background: #f6f3ee; }
 .marquis-enligne .rangee .nom b { display: block; }
 .marquis-enligne .rangee small { color: #6b6072; }
+.marquis-enligne a { color: #7a3b69; }
 .marquis-enligne summary { cursor: pointer; margin-top: 12px; color: #6b6072; }`;
 
 const element = (nom, classe, texte) => {
@@ -185,7 +186,12 @@ export const ouvrir = ({genre, nom, lien, octets, surEnregistre, peutOuvrir = ()
     }
     const ailleurs = projets.filter(p => p.genre !== genre && !p.jete).length;
     const pied = element('p');
-    if (ailleurs) pied.append(element('small', '', `${ailleurs} projet${ailleurs > 1 ? 's' : ''} ${genre === 'blocs' ? 'en Python, dans l\'éditeur Python' : 'en blocs, dans l\'éditeur de blocs'}. `));
+    if (ailleurs) {
+      const l = element('a', '', `${ailleurs} projet${ailleurs > 1 ? 's' : ''} ${genre === 'blocs' ? 'en Python' : 'en blocs'}`);
+      l.href = new URL(genre === 'blocs' ? '../../../python/?enligne' : '../../../editeur/editor.html?enligne', import.meta.url);
+      l.target = '_blank';
+      pied.append(l, ' ');
+    }
     pied.append(bouton('Se déconnecter', () => {
       if (occupe) return;
       depot.debrancher();
