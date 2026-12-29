@@ -94,7 +94,8 @@ const jouer = () => {
   $('touches').textContent = TOUCHES[projet.nom] || '';
   cadre = document.createElement('iframe');
   cadre.title = 'Jeu';
-  cadre.allow = 'autoplay; gamepad; midi; fullscreen';
+  cadre.allow = 'autoplay; gamepad; fullscreen';
+  cadre.sandbox = 'allow-scripts allow-modals'; // le jeu ne voit rien du reste du site
   cadre.src = 'web/jeu.html';
   $('scene').prepend(cadre);
 };
@@ -111,9 +112,10 @@ const ouvrir = async fichier => {
 };
 
 addEventListener('message', e => {
-  if (e.origin !== location.origin || !cadre || e.source !== cadre.contentWindow) return;
+  if (!cadre || e.source !== cadre.contentWindow) return;
   const {quoi, valeur} = e.data;
-  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, projet: projet.octets}, location.origin);
+  if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: projet.nom, projet: projet.octets}, '*');
+  if (quoi === 'piano') import('./web/piano.mjs').then(m => m.brancher(cadre));
   if (quoi === 'etat') etat(valeur);
   if (quoi === 'python') { $('python').textContent = valeur; $('code').hidden = false; }
   if (quoi === 'pret') { etat(''); actifs(true); cadre.focus(); }
@@ -146,7 +148,7 @@ $('versPython').addEventListener('click', async () => {
 });
 $('recommencer').addEventListener('click', jouer);
 $('plein').addEventListener('click', () => $('scene').requestFullscreen().then(() => cadre.focus()));
-$('pi').addEventListener('click', () => cadre.contentWindow.postMessage({quoi: 'pi'}, location.origin));
+$('pi').addEventListener('click', () => cadre.contentWindow.postMessage({quoi: 'pi'}, '*'));
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('survol'); });
 addEventListener('dragleave', () => document.body.classList.remove('survol'));
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('survol'); ouvrir(e.dataTransfer.files[0]); });

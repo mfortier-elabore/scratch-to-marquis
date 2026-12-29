@@ -11,7 +11,11 @@
 <script type="module">
 // Traduit un projet et le joue, dans une page à part : chaque partie repart
 // d'un Python neuf. index.html envoie le projet et reçoit la suite.
+// Le cadre a l'attribut sandbox : le code d'un jeu, qui peut venir de n'importe
+// qui, n'a accès ni à la page de l'éditeur, ni à ce que le navigateur garde.
 import {loadPyodide} from './pyodide/pyodide.mjs';
+
+if (self.origin !== 'null') throw new Error('Cette page se charge seulement dans un cadre isolé (sandbox).');
 
 const dire = (quoi, valeur) => parent.postMessage({quoi, valeur}, location.origin);
 const canvas = document.getElementById('canvas');
@@ -110,20 +114,13 @@ const surveiller = action => {
 // Le piano MIDI, pour le moteur : chaque message devient un seul nombre.
 window.notesDuPiano = [];
 window.pianoBranche = false;
-window.brancherPiano = async () => {
-  try {
-    const midi = await navigator.requestMIDIAccess();
-    const ecouter = () => {
-      const entrees = [...midi.inputs.values()];
-      window.pianoBranche = entrees.some(e => e.state === 'connected');
-      for (const e of entrees) e.onmidimessage = ({data: [a, b, c = 0]}) => { if (a < 240) notesDuPiano.push(a << 16 | b << 8 | c); };
-    };
-    midi.onstatechange = ecouter;
-    ecouter();
-  } catch (e) {
-    dire('sortie', 'Le piano MIDI ne répond pas : ' + e.message);
-  }
-};
+window.brancherPiano = () => dire('piano'); // la page répond (web/piano.mjs)
+addEventListener('message', ({source, data: {quoi, valeur}}) => {
+  if (source !== parent) return;
+  if (quoi === 'piano') window.pianoBranche = valeur;
+  if (quoi === 'note') notesDuPiano.push(valeur[0] << 16 | valeur[1] << 8 | valeur[2]);
+  if (quoi === 'pianoRefuse') dire('sortie', 'Le piano MIDI ne répond pas : ' + valeur);
+});
 
 // projet : un .sb3; ou fichiers : {chemin: octets}, un jeu tout en Python.
 const jouer = async ({nom, projet, fichiers, principal, exporter}) => {

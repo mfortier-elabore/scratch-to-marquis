@@ -115,6 +115,20 @@ Dans l'éditeur de blocs, **Passer en Python** traduit le jeu entier et l'ouvre 
 - Le navigateur garde le projet au fur et à mesure. **Enregistrer** (Ctrl+S) le télécharge en `.zip`, qui se rouvre depuis la même page et contient aussi les blocs d'origine.
 - **RetroPie** télécharge le jeu prêt pour `roms/ports`.
 
+## Retrouver ses projets sur un autre ordinateur
+
+Le bouton **En ligne** des deux éditeurs enregistre un projet dans une base Supabase et l'ouvre ailleurs, avec le même courriel et le même mot de passe. Seuls les fichiers qui ont changé sont envoyés. Si le projet a changé sur un autre appareil entre-temps, l'éditeur demande quoi garder. La corbeille permet de reprendre un projet jeté.
+
+Le bouton n'apparaît que si `web/enligne/config.js` contient l'adresse et la clé publique d'une base. Pour en créer une :
+
+1. Créer un projet gratuit sur [supabase.com](https://supabase.com/dashboard).
+2. **SQL Editor** : coller tout `web/enligne/base.sql`, puis **Run**.
+3. **Authentication**, réglages de connexion : décocher « Allow new users to sign up ».
+4. **Authentication > Users > Add user** : créer un compte par personne ou par famille, avec « Auto Confirm User ».
+5. Copier l'adresse du projet et la clé **publishable** (bouton **Connect**) dans `config.js`. Jamais une clé « secret » ou « service_role ».
+
+Chaque compte voit seulement ses projets. Une base gratuite contient 1 Go de fichiers et s'endort après une semaine sans visite; on la réveille dans Supabase avec **Resume project**.
+
 ## Jouer à la manette un projet fait pour le clavier
 
 Rien à changer : la traduction associe les touches du projet aux manettes. Les flèches vont aux directions, les autres touches aux boutons A, B, X, Y, Start et Select, de la plus utilisée à la moins utilisée. Si un sprite obéit aux flèches et un autre à W, A, S, D, chacun a sa manette. Sinon, toutes les manettes jouent pour le même joueur.
@@ -151,7 +165,7 @@ Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, 
 - `tester.py` prépare `.venv`, traduit et joue. `tester.bat` le lance sous Windows.
 - `traducteur/traduire.py` lit le `.sb3` et écrit le Python.
 - `moteur/marquis.py` est copié avec chaque jeu. Il dépend seulement de pygame, pas de numpy.
-- `web/` : la page du site. `analyse.py` aide à écrire du Python; la fenêtre de code vient de `outils/editeur-python` (`npm install`, puis `npm run build`).
+- `web/` : la page du site. Un jeu roule dans un cadre isolé (`web/jeu.html`, attribut `sandbox`) : son code ne peut pas lire ce que le navigateur garde pour le site. `web/enligne` : la base des projets en ligne. `analyse.py` aide à écrire du Python; la fenêtre de code vient de `outils/editeur-python` (`npm install`, puis `npm run build`).
 - `exemples/*/fabriquer_*.py` recrée les projets d'exemple, avec le petit langage de blocs de `exemples/blocs.py`.
 
 ## Tests
