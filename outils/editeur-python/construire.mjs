@@ -10,5 +10,6 @@ await build({
   outdir: sortie + '/construit', splitting: true, format: 'esm',
   loader: {'.ttf': 'file'}, chunkNames: '[name]-[hash]', ...commun
 });
-await build({entryPoints: {'editor.worker': 'monaco-editor/editor/editor.worker.js'}, outdir: sortie + '/construit', format: 'iife', ...commun});
+// La traduction de Monaco est à part : elle doit être là avant lui.
+await build({entryPoints: {'editor.worker': 'monaco-editor/editor/editor.worker.js', francais: 'monaco-editor/nls/lang/fr.js'}, outdir: sortie + '/construit', format: 'iife', ...commun});
 copyFileSync('node_modules/monaco-editor/LICENSE', sortie + '/LICENSE-monaco.txt');

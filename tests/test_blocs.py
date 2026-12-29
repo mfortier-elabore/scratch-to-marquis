@@ -384,11 +384,11 @@ def jouer_son(nom): return B("sound_play", SOUND_MENU=menu_son(nom))
 class PetitProjet(unittest.TestCase):
     """Un projet fabriqué pour chaque test, joué en temps réel."""
 
-    def lancer(self, *scripts, variables=None):
+    def lancer(self, *scripts, variables=None, listes=None):
         pygame.init()
         p = Projet()
         carre = rectangle(40, 40, (255, 0, 0))
-        p.cible("Stage", [p.costume("fond", rectangle(480, 360, (255, 255, 255)))], variables=variables or {})
+        p.cible("Stage", [p.costume("fond", rectangle(480, 360, (255, 255, 255)))], variables=variables or {}, listes=listes or {})
         s = p.cible("Sprite", [p.costume("carre", carre)], [p.son("bip", son(440, 0.3))])
         for i, blocs in enumerate(scripts):
             s.script(0, 200 * i, *blocs)
@@ -522,6 +522,20 @@ self.x = total"""
             source = f.read()
         self.assertIn("if not jeu.score > 3:", source)
         self.assertNotRegex(source, r"[ ]\n")
+
+    def test_liste_qui_dessine_une_carte(self):
+        """Une rangée par ligne, tout en texte, et le jeu lit les mêmes valeurs."""
+        jeu = self.lancer([drapeau(), mettre("score", plus(B("data_itemoflist", {"LIST": "carte"}, INDEX=1), 1)),
+                           mettre("ou", B("data_itemnumoflist", {"LIST": "carte"}, ITEM=11111))],
+                          variables={"score": 0, "ou": 0},
+                          listes={"carte": ["11111", "1   1", "11111"], "prix": ["10000", "25000", "30000"], "mots": ["chat", "rien", "lion"]})
+        self.images(1)
+        self.assertEqual((jeu.score, jeu.ou), (11112, 1))
+        with open(self.fichier, encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn('jeu.carte = Liste([\n    "11111",\n    "1   1",\n    "11111",\n])', source)
+        self.assertIn("jeu.prix = Liste([10000, 25000, 30000])", source)
+        self.assertIn('jeu.mots = Liste(["chat", "rien", "lion"])', source)
 
     def test_python_vide(self):
         self.lancer([drapeau(), python("")], [drapeau(), python("# rien")], [drapeau(), toujours(python("\n"))])

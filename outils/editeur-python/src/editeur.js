@@ -1,5 +1,4 @@
 // L'éditeur de code, le même pour un bloc Python et pour un jeu tout en Python.
-import 'monaco-editor/nls/lang/fr.js';
 import 'monaco-editor/features/register.all.js';
 import 'monaco-editor/editor/contrib/semanticTokens/browser/documentSemanticTokens.js';
 import 'monaco-editor/languages/definitions/python/register.js';
@@ -45,6 +44,8 @@ monaco.editor.defineTheme('marquis-sombre', theme('vs-dark', '#1c1820', {
 const appliquerTheme = () => monaco.editor.setTheme(sombre.matches ? 'marquis-sombre' : 'marquis-clair');
 sombre.addEventListener('change', appliquerTheme);
 appliquerTheme();
+// Le menu du clic droit est posé sur la page, hors de l'éditeur : sans cette classe, il n'a ni fond ni couleurs.
+document.body.classList.add('monaco-component');
 
 // ------------------------------------------------- ce que Monaco demande à Python
 let courant = {avant: '', apres: '', retrait: 0};

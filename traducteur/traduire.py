@@ -104,6 +104,14 @@ def litteral(v):
     return Code(json.dumps(v, ensure_ascii=False), "texte", valeur=v)
 
 
+def est_une_carte(valeurs):
+    """Vrai pour une liste dont les rangées, l'une sous l'autre, font un dessin."""
+    rangees = [marquis.texte(x) for x in valeurs]
+    return (len(rangees) > 2 and len(rangees[0]) > 4 and len(set(map(len, rangees))) == 1
+            and len(set("".join(rangees))) < 20 and any(re.search(r"[^\d.-]", r) for r in rangees)
+            and any(re.search(r"(.)\1\1", r) for r in rangees))
+
+
 ERREURS_PYTHON = [
     (r"unterminated (triple-quoted )?(f-)?string.*|EOL while scanning.*", "il manque un guillemet"),
     (r"expected ':'", "il manque « : » à la fin de la ligne"),
@@ -173,6 +181,9 @@ class Projet:
         self.nom = os.path.splitext(os.path.basename(getattr(chemin, "name", chemin)))[0]
         self.problemes = []
         self.medias = {"images": set(), "sons": set()}  # fichiers déjà nommés
+        # Les listes qui servent de carte à la vue 3D.
+        self.cartes = {b["fields"]["LISTE"][0] for c in self.json["targets"] for b in c["blocks"].values()
+                       if isinstance(b, dict) and b["opcode"] == "marquis_3dMurs"}
         self._reglages()
         self._nommer()
 
@@ -1208,8 +1219,11 @@ class Cible:
         lignes = ["%s = %s" % (noms[moi, "variables", i][debut:], litteral(v[1]).texte)
                   for i, v in self.json["variables"].items()]
         for i, v in self.json.get("lists", {}).items():
-            valeurs = [litteral(x).texte for x in v[1]]
             nom = noms[moi, "lists", i][debut:]
+            if v[1] and (v[0] in self.projet.cartes or est_une_carte(v[1])):
+                lignes += ["%s = Liste([" % nom] + ["    %s," % litteral_texte(marquis.texte(x)) for x in v[1]] + ["])"]
+                continue
+            valeurs = [litteral(x).texte for x in v[1]]
             if sum(map(len, valeurs)) < 90:
                 lignes.append("%s = Liste(%s)" % (nom, "[%s]" % ", ".join(valeurs) if valeurs else ""))
                 continue
