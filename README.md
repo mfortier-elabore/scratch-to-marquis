@@ -109,7 +109,7 @@ Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeu
 
 ## La vraie 3D, pour l'ordinateur
 
-Les blocs **Vraie 3D** font des jeux avec une carte graphique, de la physique et des shaders. Ils se jouent dans le navigateur d'un ordinateur, pas sur le RetroPie. Le jeu reste un projet Marquis : un sprite devient un objet de la scène, et ses scripts, clones, messages, variables et sons marchent comme avant. Les sprites sans objet 3D et les variables restent à plat, devant. Les blocs portent les noms du métier, qu'on retrouve dans Unity, Unreal, Godot ou Blender :
+Les blocs de la catégorie **Vraie 3D**, séparée de « Marquis », font des jeux avec une carte graphique, de la physique et des shaders. Ils se jouent dans le navigateur d'un ordinateur, pas sur le RetroPie. Le jeu reste un projet Marquis : un sprite devient un objet de la scène, et ses scripts, clones, messages, variables et sons marchent comme avant. Les sprites sans objet 3D et les variables restent à plat, devant. Les blocs portent les noms du métier, qu'on retrouve dans Unity, Unreal, Godot ou Blender :
 
 | Notion | Blocs | Python produit |
 | --- | --- | --- |

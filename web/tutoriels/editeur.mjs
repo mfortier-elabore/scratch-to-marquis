@@ -17,10 +17,11 @@ const CATEGORIES = {
     motion: ['motion', 'Mouvement', '#4C97FF'], looks: ['looks', 'Apparence', '#9966FF'], sound: ['sound', 'Son', '#CF63CF'],
     event: ['events', 'Événements', '#C08A00'], control: ['control', 'Contrôle', '#D98200'], sensing: ['sensing', 'Capteurs', '#3A93BB'],
     operator: ['operators', 'Opérateurs', '#459A45'], data: ['variables', 'Variables', '#E57A00'], procedures: ['myBlocks', 'Mes Blocs', '#E8476B'],
-    pen: ['pen', 'Stylo', '#0B8E69'], music: ['music', 'Musique', '#0B8E69'], marquis: ['marquis', 'Marquis', '#7a3b69']
+    pen: ['pen', 'Stylo', '#0B8E69'], music: ['music', 'Musique', '#0B8E69'], marquis: ['marquis', 'Marquis', '#7a3b69'], vraie3d: ['vraie3d', 'Vraie 3D', '#2f55a4']
 };
 export const categorieDe = opcode => {
     if (opcode === 'control_start_as_clone') return CATEGORIES.control;
+    if (/^marquis_3d(?!(Murs|Voir|Arreter|Marcher|Distance)$)/.test(opcode)) return CATEGORIES.vraie3d;
     return CATEGORIES[opcode.split('_')[0]] || ['', '', '#666'];
 };
 export const categorie = id => Object.values(CATEGORIES).find(c => c[0] === id);
