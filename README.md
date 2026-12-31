@@ -61,6 +61,12 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 - **Découper une planche en costumes** transforme une image quadrillée en costumes « marche 1 », « marche 2 »...
 - Sans manette, le joueur 1 a les flèches et L (A), K (B), O (X), I (Y), U, P, Entrée (Start); le joueur 2 a W, A, S, D et F (A), G (B), R (X), T (Y), Q, E. Sur le RetroPie, les boutons suivent la configuration d'EmulationStation.
 
+## Les tutoriels
+
+Le bouton **Tutoriels** de l'éditeur ouvre treize leçons en deux parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, et « Créateur de jeux », pour aller plus loin vers 11 à 13 ans. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
+
+Une adresse mène droit à une leçon : `editeur/editor.html?tutoriels=pommes`. Pour en écrire une, voir `web/tutoriels/LISEZMOI.md`.
+
 ## Dessiner un niveau en tuiles
 
 Pour un jeu de plateformes, ou un jeu vu d'en haut avec des murs :
@@ -198,7 +204,10 @@ Avec un Python qui a pygame, par exemple celui de `.venv` :
 ```bash
 python -m unittest discover tests
 node tests/test_cartes.mjs
+node tests/test_tutoriels.mjs
 ```
+
+Le dernier demande Playwright : il suit toutes les leçons dans l'éditeur, puis traduit chaque jeu terminé.
 
 Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, 1800 de Canons, 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base, et 400 d'un autre (`tests/marquis.sb3`) pour les blocs Marquis.
 
