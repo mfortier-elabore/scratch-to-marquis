@@ -1,0 +1,7 @@
+{
+  "name": "scene3d-marquis",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node construire.mjs"},
+  "dependencies": {"@dimforge/rapier3d-compat": "0.21.0", "esbuild": "0.28.2", "three": "0.188.0"}
+}

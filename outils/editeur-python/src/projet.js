@@ -52,18 +52,19 @@ const montrerPlan = async () => {
 const montrerFichiers = () => {
   $('fichiers').querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
   const debut = projet.nom + '/';
-  $('fichiers').replaceChildren(...Object.keys(projet.fichiers).filter(c => /\.(png|jpe?g|gif|webp|bmp|wav|ogg)$/i.test(c)).sort().map(chemin => {
+  $('fichiers').replaceChildren(...Object.keys(projet.fichiers).filter(c => /\.(png|jpe?g|gif|webp|bmp|wav|ogg|glb)$/i.test(c)).sort().map(chemin => {
     const court = chemin.slice(debut.length), l = element('div', 'fichier');
     const mettre = element('button', 'lien');
     mettre.title = `Écrire "${court}" dans le code`;
-    if (!/\.(wav|ogg)$/i.test(chemin)) {
+    if (/\.glb$/i.test(chemin)) mettre.append(element('span', 'note', '◆'));
+    else if (!/\.(wav|ogg)$/i.test(chemin)) {
       const i = element('img');
       i.alt = '';
       i.src = URL.createObjectURL(new Blob([projet.fichiers[chemin]]));
       mettre.append(i);
     } else mettre.append(element('span', 'note', '♪'));
     mettre.append(court.split('/').pop());
-    mettre.onclick = () => editeur.inserer(`"${court}"`);
+    mettre.onclick = () => editeur.inserer(/\.glb$/i.test(court) ? `self.objet3d.modele("${court.slice(8, -4)}")` : `"${court}"`);
     const retirer = element('button', 'lien retirer', '✕');
     retirer.title = retirer.ariaLabel = `Retirer ${court}`;
     retirer.onclick = () => {
@@ -79,12 +80,14 @@ const montrerFichiers = () => {
 };
 $('ajouter').onchange = async e => {
   for (const f of e.target.files) {
-    const m = f.name.match(/^(.*)\.(\w+)$/), ext = m[2].toLowerCase(), son = /wav|ogg/.test(ext);
+    const m = f.name.match(/^(.*)\.(\w+)$/), ext = m[2].toLowerCase(), son = /wav|ogg/.test(ext), modele = ext === 'glb';
     const nom = m[1].normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'fichier';
-    let court = `${son ? 'sons' : 'images'}/${nom}.${ext}`;
-    for (let i = 2; projet.fichiers[`${projet.nom}/${court}`]; i++) court = `${son ? 'sons' : 'images'}/${nom}_${i}.${ext}`;
+    const dossier = modele ? 'modeles' : son ? 'sons' : 'images';
+    let court = `${dossier}/${nom}.${ext}`;
+    for (let i = 2; projet.fichiers[`${projet.nom}/${court}`]; i++) court = `${dossier}/${nom}_${i}.${ext}`;
     projet.fichiers[`${projet.nom}/${court}`] = new Uint8Array(await f.arrayBuffer());
-    if (son) editeur.inserer(`"${nom}": "${court}"`);
+    if (modele) editeur.inserer(`self.objet3d.modele("${court.slice(8, -4)}")`);
+    else if (son) editeur.inserer(`"${nom}": "${court}"`);
     else {
       const image = await createImageBitmap(f);
       editeur.inserer(`Costume("${nom}", "${court}", centre=(${image.width / 2}, ${image.height / 2})),`);
@@ -289,6 +292,7 @@ $('plein').onclick = () => cadre && $('scene').requestFullscreen().then(() => ca
 $('origine').onclick = () => projets.telecharger(projet.origine, `${projet.cle}.sb3`, 'application/octet-stream');
 $('pi').onclick = async () => {
   await garder();
+  if (projets.en3D(projet.fichiers)) return ecrire('Ce jeu est en vraie 3D : il se joue ici, dans le navigateur. Le RetroPie n\'est pas assez puissant.');
   projets.telecharger(await projets.ecrireZip(projet), `${projet.cle} pour RetroPie.zip`);
   ecrire('Pour le RetroPie : décompresse le fichier dans retropie/roms/ports sur ta clé USB, branche-la dans le Pi, puis redémarre EmulationStation.');
 };

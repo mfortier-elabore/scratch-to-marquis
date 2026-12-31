@@ -54,6 +54,7 @@
     <button data-exemple="exemples/canons/canons.sb3">Canons</button>
     <button data-exemple="exemples/grimpette/grimpette.sb3">Grimpette</button>
     <button data-exemple="exemples/labyrinthe/labyrinthe.sb3">Labyrinthe 3D</button>
+    <button data-exemple="exemples/ile/ile.sb3">L'île qui explose (vraie 3D)</button>
     <button data-exemple="exemples/piano/piano.sb3">Piano</button>
     <button data-exemple="exemples/casse-briques/casse_briques.sb3">Casse-Briques</button>
     <button data-exemple="exemples/pong/pong.sb3">Pong</button>
@@ -78,6 +79,7 @@ const $ = id => document.getElementById(id);
 const TOUCHES = {
   'canons.sb3': 'Joueur 1 : flèches gauche et droite pour viser, L à garder enfoncé puis relâcher pour tirer. Joueur 2 : A, D et F.',
   'casse_briques.sb3': 'Flèches gauche et droite. Espace pour rejouer.',
+  'ile.sb3': 'Flèches pour marcher et tourner, L pour tirer une roquette, K pour sauter. Envoie les gluants dans la lave sans y tomber.',
   'pong.sb3': 'Joueur 1 : flèches haut et bas. Joueur 2 : W et S.'
 };
 let projet = null, cadre = null;

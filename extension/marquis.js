@@ -597,7 +597,7 @@
     const mur = murs.find(m => m.bloc.fields.LISTE.value === choisie) || murs[0];
     const cote = mur && mur.cible.blocks.getBlock(mur.bloc.inputs.TAILLE.block);
     const taille = cote && cote.fields.NUM ? Math.max(1, nombre(cote.fields.NUM.value)) : 40;
-    const debute = !runtime.targets.some(c => Object.values(c.blocks._blocks).some(b => (niveau ? b.opcode === opcode : b.opcode.startsWith('marquis_3d'))));
+    const debute = !runtime.targets.some(c => Object.values(c.blocks._blocks).some(b => (niveau ? b.opcode === opcode : /^marquis_3d(Murs|Voir|Marcher)$/.test(b.opcode))));
     const image = c => c.asset.encodeDataURI();
     const resultat = await dessinerCarte({
       cartes: listes.map(v => ({nom: v.name, rangees: rangees(v)})), choisie, taille,
@@ -758,12 +758,15 @@
     };
   };
 
+  const modeles3d = () => ((runtime.extensionStorage || {}).marquis || {}).modeles || {};
+
   class Marquis {
     getInfo () {
       brancherBlocs();
       const C = Scratch.BlockType.COMMAND, R = Scratch.BlockType.REPORTER;
       const n = v => ({type: Scratch.ArgumentType.NUMBER, defaultValue: v});
       const menu = m => ({type: Scratch.ArgumentType.STRING, menu: m});
+      const coul = c => ({type: Scratch.ArgumentType.COLOR, defaultValue: c});
       const titre = text => ({blockType: Scratch.BlockType.LABEL, text});
       const animation = {type: Scratch.ArgumentType.STRING, defaultValue: 'marche'};
       return {
@@ -808,6 +811,55 @@
           {opcode: '3dArreter', blockType: C, text: 'revenir à la vue d\'en haut'},
           {opcode: '3dMarcher', blockType: C, text: 'aller vers [COTE] de [PAS] pas sans traverser les murs', arguments: {COTE: menu('cotes3d'), PAS: n(3)}},
           {opcode: '3dDistance', blockType: R, text: 'distance du mur devant'},
+          titre('Vraie 3D : la scène et les lumières'),
+          {opcode: '3dFond', blockType: C, text: 'couleur du fond [COULEUR]', arguments: {COULEUR: coul('#8fc7ea')}},
+          {opcode: '3dBrouillard', blockType: C, text: 'brouillard [COULEUR] de [D] à [F] mètres', arguments: {COULEUR: coul('#8fc7ea'), D: n(20), F: n(60)}},
+          {opcode: '3dAmbiante', blockType: C, text: 'lumière ambiante [COULEUR] intensité [I]', arguments: {COULEUR: coul('#ffffff'), I: n(0.8)}},
+          {opcode: '3dSoleil', blockType: C, text: 'lumière directionnelle [COULEUR] intensité [I] qui vient de x: [X] y: [Y] z: [Z]', arguments: {COULEUR: coul('#ffffff'), I: n(2.5), X: n(18), Y: n(40), Z: n(22)}},
+          {opcode: '3dLampe', blockType: C, text: 'porter une lumière ponctuelle [COULEUR] intensité [I] portée [P] m', arguments: {COULEUR: coul('#ffd9a0'), I: n(30), P: n(10)}},
+          {opcode: '3dGravite', blockType: C, text: 'mettre la gravité à y: [G] m/s²', arguments: {G: n(-9.81)}},
+          {opcode: '3dDuree', blockType: R, text: 'durée d\'une image en secondes'},
+          titre('Vraie 3D : la caméra'),
+          {opcode: '3dCamera', blockType: C, text: 'placer la caméra à x: [X] y: [Y] z: [Z] et viser x: [VX] y: [VY] z: [VZ]', arguments: {X: n(0), Y: n(5), Z: n(12), VX: n(0), VY: n(0), VZ: n(0)}},
+          {opcode: '3dChamp', blockType: C, text: 'champ de vision de la caméra [D] degrés', arguments: {D: n(60)}},
+          {opcode: '3dSuivre', blockType: C, text: 'la caméra suit ce sprite, vue [MODE] distance [D] hauteur [H]', arguments: {MODE: menu('modes3d'), D: n(10), H: n(5)}},
+          titre('Vraie 3D : l\'objet et sa place'),
+          {opcode: '3dGeometrie', blockType: C, text: 'géométrie [FORME] largeur [L] hauteur [H] profondeur [P]', arguments: {FORME: menu('formes3d'), L: n(1), H: n(1), P: n(1)}},
+          {func: 'importerModele', blockType: Scratch.BlockType.BUTTON, text: 'Importer un modèle 3D (.glb)'},
+          {opcode: '3dModele', blockType: C, text: 'prendre le modèle 3D [NOM]', arguments: {NOM: menu('modeles3d')}},
+          {opcode: '3dPosition', blockType: C, text: 'mettre la position 3D à x: [X] y: [Y] z: [Z]', arguments: {X: n(0), Y: n(2), Z: n(0)}},
+          {opcode: '3dDeplacer', blockType: C, text: 'se déplacer de x: [X] y: [Y] z: [Z] dans le repère [REPERE]', arguments: {X: n(0), Y: n(0), Z: n(-0.1), REPERE: menu('reperes3d')}},
+          {opcode: '3dRotation', blockType: C, text: 'mettre la rotation à x: [X] y: [Y] z: [Z] degrés', arguments: {X: n(0), Y: n(90), Z: n(0)}},
+          {opcode: '3dTourner', blockType: C, text: 'tourner autour de l\'axe [AXE] de [D] degrés dans le repère [REPERE]', arguments: {AXE: menu('axes3d'), D: n(5), REPERE: menu('reperes3d')}},
+          {opcode: '3dEchelle', blockType: C, text: 'mettre l\'échelle à x: [X] y: [Y] z: [Z]', arguments: {X: n(1), Y: n(1), Z: n(1)}},
+          {opcode: '3dRegarder', blockType: C, text: 'regarder [SPRITE] [COMMENT]', arguments: {SPRITE: menu('sprites3d'), COMMENT: menu('regards3d')}},
+          {opcode: '3dCommeLui', blockType: C, text: 'prendre la place et la rotation de [SPRITE]', arguments: {SPRITE: menu('sprites3d')}},
+          {opcode: '3dAttacher', blockType: C, text: 'devenir l\'enfant de [SPRITE]', arguments: {SPRITE: menu('sprites3d')}},
+          {opcode: '3dDetacher', blockType: C, text: 'se détacher de son parent'},
+          {opcode: '3dValeur', blockType: R, text: '[QUOI] en 3D', arguments: {QUOI: menu('valeurs3d')}},
+          {opcode: '3dDistanceVers', blockType: R, text: 'distance 3D jusqu\'à [SPRITE]', arguments: {SPRITE: menu('sprites3d')}},
+          titre('Vraie 3D : le matériau et les shaders'),
+          {opcode: '3dCouleur', blockType: C, text: 'matériau : couleur [COULEUR]', arguments: {COULEUR: coul('#ff8800')}},
+          {opcode: '3dMateriau', blockType: C, text: 'matériau : rugosité [R] métal [M] opacité [O]', arguments: {R: n(0.6), M: n(0), O: n(1)}},
+          {opcode: '3dEmission', blockType: C, text: 'matériau : émission [COULEUR] intensité [I]', arguments: {COULEUR: coul('#ffcc00'), I: n(1)}},
+          {opcode: '3dShader', blockType: C, text: 'shader tout fait [NOM]', arguments: {NOM: menu('shaders')}},
+          {opcode: '3dShaderFragments', blockType: C, text: 'mon shader de fragments [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'couleur = arc_en_ciel(uv.x + temps);'}}},
+          {opcode: '3dShaderSommets', blockType: C, text: 'mon shader de sommets [CODE]', arguments: {CODE: {type: Scratch.ArgumentType.STRING, defaultValue: 'position.y += 0.2 * sin(position.x * 4.0 + temps * 3.0);'}}},
+          titre('Vraie 3D : la physique et les collisions'),
+          {opcode: '3dCorps', blockType: C, text: 'corps rigide [GENRE] masse [M] kg rotation [ROTATION]', arguments: {GENRE: menu('genres3d'), M: n(1), ROTATION: menu('rotations3d')}},
+          {opcode: '3dCollisionneur', blockType: C, text: 'collisionneur [FORME]', arguments: {FORME: menu('collisionneurs3d')}},
+          {opcode: '3dSurface', blockType: C, text: 'surface : rebond [R] friction [F]', arguments: {R: n(0.2), F: n(0.6)}},
+          {opcode: '3dVitesse', blockType: C, text: 'mettre la vitesse à x: [X] y: [Y] z: [Z] m/s', arguments: {X: n(0), Y: n(6), Z: n(0)}},
+          {opcode: '3dAvancer', blockType: C, text: 'marcher vers l\'avant à [V] m/s', arguments: {V: n(5)}},
+          {opcode: '3dSauter', blockType: C, text: 'sauter à [V] m/s si je suis au sol', arguments: {V: n(6)}},
+          {opcode: '3dImpulsion', blockType: C, text: 'impulsion x: [X] y: [Y] z: [Z] dans le repère [REPERE]', arguments: {X: n(0), Y: n(2), Z: n(-5), REPERE: menu('reperes3d')}},
+          {opcode: '3dForce', blockType: C, text: 'force x: [X] y: [Y] z: [Z] newtons dans le repère [REPERE]', arguments: {X: n(0), Y: n(12), Z: n(0), REPERE: menu('reperes3d')}},
+          {opcode: '3dExploser', blockType: C, text: 'explosion de force [F] sur un rayon de [R] m', arguments: {F: n(12), R: n(4)}},
+          {opcode: '3dTouche', blockType: Scratch.BlockType.BOOLEAN, text: 'touche [SPRITE] en 3D ?', arguments: {SPRITE: menu('sprites3d')}},
+          {opcode: '3dAuSol', blockType: Scratch.BlockType.BOOLEAN, text: 'au sol en 3D ?'},
+          titre('Vraie 3D : l\'animation'),
+          {opcode: '3dAnimer', blockType: C, text: 'animer [QUOI] vers x: [X] y: [Y] z: [Z] en [S] secondes, courbe [COURBE]', arguments: {QUOI: menu('images3d'), X: n(0), Y: n(90), Z: n(0), S: n(0.5), COURBE: menu('courbes3d')}},
+          {opcode: '3dAnimation', blockType: C, text: 'jouer l\'animation [NOM] du modèle [COMMENT] fondu [F] s', arguments: {NOM: {type: Scratch.ArgumentType.STRING, defaultValue: 'marche'}, COMMENT: menu('boucles3d'), F: n(0.2)}},
           titre('Piano'),
           {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
           {opcode: 'noteDuPiano', blockType: R, text: 'note jouée au piano'},
@@ -825,6 +877,21 @@
           cotesDecor: {acceptReporters: false, items: ['la droite', 'la gauche', 'le haut', 'le bas']},
           cotes3d: {acceptReporters: false, items: ['l\'avant', 'l\'arrière', 'la gauche', 'la droite']},
           listes: {acceptReporters: false, items: 'listes'},
+          formes3d: {acceptReporters: false, items: ['cube', 'boule', 'cylindre', 'cône', 'capsule', 'anneau', 'plan', 'vide']},
+          genres3d: {acceptReporters: false, items: ['dynamique', 'cinématique', 'statique', 'capteur', 'aucun']},
+          rotations3d: {acceptReporters: false, items: ['libre', 'bloquée']},
+          collisionneurs3d: {acceptReporters: false, items: ['automatique', 'boîte', 'boule', 'capsule', 'cylindre', 'cône', 'enveloppe']},
+          reperes3d: {acceptReporters: false, items: ['local', 'monde']},
+          axes3d: {acceptReporters: false, items: ['y', 'x', 'z']},
+          regards3d: {acceptReporters: false, items: ['à plat', 'en 3D']},
+          valeurs3d: {acceptReporters: false, items: ['position x', 'position y', 'position z', 'rotation x', 'rotation y', 'rotation z', 'vitesse', 'vitesse x', 'vitesse y', 'vitesse z', 'force du choc', 'distance de l\'obstacle devant']},
+          images3d: {acceptReporters: false, items: ['rotation', 'position', 'échelle']},
+          courbes3d: {acceptReporters: false, items: ['douce', 'linéaire', 'accélère', 'freine', 'élastique', 'rebondit']},
+          boucles3d: {acceptReporters: false, items: ['en boucle', 'une fois']},
+          shaders: {acceptReporters: false, items: ['lave', 'eau', 'néon', 'hologramme', 'arc-en-ciel', 'dessin animé', 'pierre', 'aucun']},
+          modes3d: {acceptReporters: false, items: ['loin', 'derrière', 'yeux']},
+          modeles3d: {acceptReporters: false, items: 'modeles3d'},
+          sprites3d: {acceptReporters: false, items: 'sprites3d'},
           attaches: {acceptReporters: false, items: ['à l\'écran', 'au monde']},
           joueurs: {acceptReporters: false, items: ['1', '2', '3', '4']},
           boutons: {acceptReporters: false, items: ['gauche', 'droite', 'haut', 'bas', 'A', 'B', 'X', 'Y', 'Start', 'Select', 'L', 'R']}
@@ -927,6 +994,45 @@
       target.setXY(target.x + nombre(PAS) * Math.sin(a), target.y + nombre(PAS) * Math.cos(a));
     }
     '3dDistance' () { return 0; }
+    // La vraie 3D aussi (web/scene3d) : le drapeau vert joue ces projets dans la page du jeu.
+    sprites3d () {
+      const noms = runtime.targets.filter(c => c.isOriginal && !c.isStage).map(c => c.getName());
+      return noms.length ? noms : ['Sprite1'];
+    }
+    modeles3d () {
+      const noms = Object.keys(modeles3d());
+      return noms.length ? noms : ['aucun modèle importé'];
+    }
+    // Les modèles .glb voyagent dans le .sb3, à côté des blocs.
+    importerModele () {
+      const choix = document.createElement('input');
+      choix.type = 'file';
+      choix.accept = '.glb';
+      choix.multiple = true;
+      choix.onchange = async () => {
+        for (const f of choix.files) {
+          const octets = new Uint8Array(await f.arrayBuffer());
+          if (new TextDecoder().decode(octets.subarray(0, 4)) !== 'glTF') {
+            alert(`« ${f.name} » n'est pas un modèle .glb. Dans Blender : Fichier, Exporter, glTF 2.0, format « glTF Binary (.glb) ».`);
+            continue;
+          }
+          if (octets.length > 10e6 && !confirm(`« ${f.name} » pèse ${Math.round(octets.length / 1e6)} Mo. Le projet sera lent à ouvrir et à enregistrer. L'importer quand même ?`)) continue;
+          let texte = '';
+          for (let i = 0; i < octets.length; i += 32768) texte += String.fromCharCode(...octets.subarray(i, i + 32768));
+          const nom = f.name.replace(/\.glb$/i, ''), avant = modeles3d();
+          if (avant[nom] && !confirm(`Remplacer le modèle « ${nom} » ?`)) continue;
+          runtime.extensionStorage.marquis = {...runtime.extensionStorage.marquis, modeles: {...avant, [nom]: btoa(texte)}};
+          runtime.emitProjectChanged();
+        }
+        Scratch.vm.extensionManager.refreshBlocks();
+      };
+      choix.click();
+    }
+    '3dValeur' () { return 0; }
+    '3dDuree' () { return 1 / 60; }
+    '3dDistanceVers' () { return 0; }
+    '3dTouche' () { return false; }
+    '3dAuSol' () { return false; }
 
     noteDuPiano () { ouvrirPiano(); return piano.note; }
     forceDuPiano () { ouvrirPiano(); return piano.force; }
@@ -966,5 +1072,9 @@
     appuie ({J, B}) { return appuie(Number(J), B); }
   }
 
+  for (const nom of ['Fond', 'Brouillard', 'Ambiante', 'Soleil', 'Lampe', 'Gravite', 'Camera', 'Champ', 'Suivre', 'Geometrie', 'Modele', 'Position',
+    'Deplacer', 'Rotation', 'Tourner', 'Echelle', 'Regarder', 'CommeLui', 'Attacher', 'Detacher', 'Couleur', 'Materiau', 'Emission', 'Shader',
+    'ShaderFragments', 'ShaderSommets', 'Corps', 'Collisionneur', 'Surface', 'Vitesse', 'Avancer', 'Sauter', 'Impulsion', 'Force', 'Exploser',
+    'Animer', 'Animation']) Marquis.prototype[`3d${nom}`] = () => {};
   Scratch.extensions.register(new Marquis());
 })(Scratch);
