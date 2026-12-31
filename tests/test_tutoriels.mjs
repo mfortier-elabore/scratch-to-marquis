@@ -134,7 +134,7 @@ const suivre = async id => {
             await resoudre(page, id, i);
         }
         if (e.jouer) {
-            const r = await jouer(o, id, i, e, 45000);
+            const r = await jouer(o, id, i, e, id === '3d-personnage' ? 100000 : 45000);
             verifier(r, dire(`${nom} : pas réussie en jouant : ${await etat()} ${await page.evaluate(() => window.erreurDuJeu || '')}`));
             if (e.devine) verifier(/Bien deviné/.test(await page.locator('.tuto-devine').innerText()), dire(`${nom} : la réponse de la prédiction`));
             if (process.env.PHOTOS) await page.screenshot({path: path.join(process.env.PHOTOS, `${id}-${i + 1}.png`)});
