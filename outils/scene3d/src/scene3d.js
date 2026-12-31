@@ -10,6 +10,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {clone as cloner} from 'three/addons/utils/SkeletonUtils.js';
 import R from '@dimforge/rapier3d-compat';
+import {creerVue} from './comprendre.js';
 import {TOUT_FAITS, habiller, verifier} from './shaders.js';
 
 const RAD = Math.PI / 180, PAS = 1 / 60, HAUT = new T.Vector3(0, 1, 0);
@@ -29,7 +30,7 @@ const COURBES = {
   }
 };
 
-export async function creer (canvas, calque) {
+export async function creer (canvas, calque, rendreClavier = () => {}) {
   await R.init();
   let rendu;
   try {
@@ -281,6 +282,7 @@ export async function creer (canvas, calque) {
       }
     }
     for (const o of objets.values()) {
+      o.pousse = o.force; // pour la vue « Comprendre »
       o.force = null;
       const u = o.choque;
       u.value = Math.max(u.value - 0.04 * tours, o.choc > 1.5 ? Math.min(1, o.choc / 12) : 0);
@@ -335,8 +337,14 @@ export async function creer (canvas, calque) {
     rendu.setSize(l, h, false);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
+    aide.ajuster();
   };
+  const aide = creerVue({camera, visee: () => vue.vers, rendreClavier});
   recommencer();
+  const montrer = () => {
+    aide.dessiner(scene, monde, objets);
+    rendu.render(scene, aide.camera());
+  };
 
   return {
     ajuster, recommencer,
@@ -583,15 +591,22 @@ export async function creer (canvas, calque) {
     },
     // Le haut d'un objet à l'écran, de -1 à 1 : les bulles s'y accrochent.
     projeter (id) {
-      const o = de(id), p = o.racine.localToWorld(new T.Vector3(o.centre.x, o.centre.y + o.boite.y / 2, o.centre.z)).project(camera);
+      const o = de(id), p = o.racine.localToWorld(new T.Vector3(o.centre.x, o.centre.y + o.boite.y / 2, o.centre.z)).project(aide.camera());
       return p.z < 1 ? [p.x, p.y] : [9, 9];
     },
     image (ips, bouge) {
       if (bouge) avancer(ips);
       viser();
-      rendu.render(scene, camera);
+      montrer();
       mesurer();
     },
+    // En pause ou au ralenti : le jeu attend, mais on peut tourner autour.
+    avance (ips) {
+      const oui = aide.avance();
+      if (oui) aide.sauter(1 / ips); else montrer();
+      return oui;
+    },
+    horloge: aide.horloge,
     // Ce que pygame dessine par-dessus : textes, variables, sprites à plat.
     poserCalque (octets, l, h) {
       if (calque.width !== l || calque.height !== h) { calque.width = l; calque.height = h; }

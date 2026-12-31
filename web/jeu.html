@@ -189,7 +189,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
       document.body.classList.add('en3d');
       const [dessous, calque] = [0, 1].map(() => document.createElement('canvas'));
       canvas.before(dessous, calque);
-      scene3d = window.marquis3d = await creer(dessous, calque);
+      scene3d = window.marquis3d = await creer(dessous, calque, () => canvas.focus());
       scene3d.toiles = [dessous, calque];
       // Les modèles .glb du projet, lus avant de commencer.
       const modeles = fichier.replace(/[^/]*$/, 'modeles/');
@@ -203,6 +203,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
     const image = py.globals.get('image');
     surveiller(() => { py.globals.get('ouvrir')(fichier); image(); });
     const [largeur, hauteur, ips] = py.runPython('[jeu.largeur, jeu.hauteur, jeu.images_par_seconde]').toJs();
+    if (scene3d) py.runPython('import js; jeu.horloge = js.marquis3d.horloge'); // la pause arrête aussi les « attendre »
     const ajuster = () => {
       const k = Math.min(innerWidth / largeur, innerHeight / hauteur);
       const [l, h] = [Math.floor(largeur * k), Math.floor(hauteur * k)];
@@ -225,6 +226,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
     const boucle = t => {
       if (t >= prochain - 1) {
         prochain = Math.max(prochain + 1000 / ips, t - 100);
+        if (scene3d && !scene3d.avance(ips)) return requestAnimationFrame(boucle);
         try {
           if (!surveiller(image)) return dire('fini');
           window.images++;
