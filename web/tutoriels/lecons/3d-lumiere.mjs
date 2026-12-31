@@ -54,7 +54,7 @@ export default {
         },
         {
             titre: 'Suis les reflets',
-            texte: 'Lance le jeu et regarde le reflet glisser sur le métal. Recommence avec une rugosité de *0.8* pour comparer.',
+            texte: 'Lance le jeu et regarde le reflet glisser sur le métal. Ouvre ensuite *Comprendre*, puis *Inspecteur*, clique sur la boule et change sa *rugosité* sans arrêter le jeu.',
             jouer: {pygame: true, but: 'Regarde la lampe tourner', quand: p => p.pygame}
         }
     ],

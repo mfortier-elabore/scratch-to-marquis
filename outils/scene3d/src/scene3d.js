@@ -339,14 +339,14 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
     camera.updateProjectionMatrix();
     aide.ajuster();
   };
-  const aide = creerVue({camera, visee: () => vue.vers, rendreClavier});
+  const aide = creerVue({camera, visee: () => vue.vers, rendreClavier, api: () => api, objets: () => objets, scene: () => scene});
   recommencer();
   const montrer = () => {
     aide.dessiner(scene, monde, objets);
     rendu.render(scene, aide.camera());
   };
 
-  return {
+  const api = {
     ajuster, recommencer,
     // Lit d'avance un modèle .glb ou .gltf : le jeu n'attend pas après lui.
     async charger (nom, octets) {
@@ -614,4 +614,5 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
       try { dessus.putImageData(new ImageData(new Uint8ClampedArray(vue8.data), l, h), 0, 0); } finally { vue8.release(); }
     }
   };
+  return api;
 }

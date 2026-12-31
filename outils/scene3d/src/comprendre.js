@@ -1,8 +1,9 @@
 // La vue pour comprendre : voir la scène comme dans l'éditeur d'un moteur 3D,
-// pendant que le jeu roule. Axes, collisionneurs, vecteurs, caméra libre, et le
+// pendant que le jeu roule. Inspecteur, axes, collisionneurs, vecteurs, caméra libre, et le
 // temps qu'on arrête ou qu'on ralentit.
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {creerInspecteur} from './inspecteur.js';
 
 const STYLE = `
 #comprendre { position: fixed; z-index: 4; top: 8px; right: 8px; max-width: calc(100% - 16px); font: 14px/1.3 sans-serif; color: #fff; text-align: right; }
@@ -19,7 +20,7 @@ const STYLE = `
 const ROUGE = [1, 0.25, 0.25], VERT = [0.3, 0.95, 0.35], BLEU = [0.35, 0.55, 1], JAUNE = [1, 0.9, 0.1], ROSE = [1, 0.3, 0.9];
 const TROP = 150; // au-delà, on ne montre pas les axes de chaque objet
 
-export function creerVue ({camera, visee, rendreClavier}) {
+export function creerVue ({camera, visee, rendreClavier, ...jeu}) {
   const montre = {axes: false, collisionneurs: false, vecteurs: false, libre: false};
   const groupe = new T.Group(), lignes = () => {
     const l = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({vertexColors: true, depthTest: false, transparent: true, toneMapped: false, fog: false}));
@@ -68,12 +69,15 @@ export function creerVue ({camera, visee, rendreClavier}) {
   });
   const suivante = bouton('Image suivante', 'Avance d\'une seule image', () => { pas = 1; }, false);
   suivante.disabled = true;
+  const inspecteur = creerInspecteur({...jeu, camera: () => (montre.libre ? oeil : camera), rendreClavier});
+  let inspecte = false;
   barre.hidden = true;
   barre.append(
     voir('axes', 'Axes', 'Les axes de la scène et de chaque objet', 'Rouge : x. Vert : y. Bleu : z. Un carreau mesure 1 mètre.'),
     voir('collisionneurs', 'Collisionneurs', 'Les formes que la physique utilise', 'Les lignes sont les formes que la physique voit, pas celles du dessin.'),
     voir('vecteurs', 'Vecteurs', 'La vitesse et l\'accélération des corps dynamiques', 'Jaune : la vitesse. Rose : l\'accélération donnée par la gravité et les forces.'),
     voir('libre', 'Caméra libre', 'Tourner autour de la scène', 'Glisse pour tourner, molette pour zoomer, clic droit pour déplacer.'),
+    bouton('Inspecteur', 'Clique sur un objet pour voir et changer ses réglages', b => { inspecte = !inspecte; b.ariaPressed = String(inspecte); inspecteur.ouvrir(inspecte); }),
     bouton('Pause', 'Arrête le temps du jeu', b => { pause = !pause; b.ariaPressed = String(pause); suivante.disabled = !pause; }),
     suivante,
     bouton('Ralenti', 'Quatre fois plus lent', b => { ralenti = !ralenti; b.ariaPressed = String(ralenti); }));
@@ -82,6 +86,7 @@ export function creerVue ({camera, visee, rendreClavier}) {
 
   const oeil = camera.clone(), orbite = new OrbitControls(oeil, surface);
   surface.addEventListener('pointerup', rendreClavier);
+  inspecteur.surveiller(surface);
   const liberer = () => {
     surface.hidden = !montre.libre;
     if (!montre.libre) return;
@@ -100,6 +105,7 @@ export function creerVue ({camera, visee, rendreClavier}) {
   const a = new T.Vector3(), q = new T.Quaternion(), v = new T.Vector3(), cote = new T.Vector3(), bout = new T.Vector3();
   const dessiner = (scene, monde, objets) => {
     if (groupe.parent !== scene) scene.add(groupe);
+    inspecteur.dessiner();
     repere.visible = montre.axes;
     cadre.visible = montre.libre;
     if (montre.libre) { cadre.update(); orbite.update(); }

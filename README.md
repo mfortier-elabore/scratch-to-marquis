@@ -126,6 +126,7 @@ Les blocs de la catégorie **Vraie 3D**, séparée de « Marquis », font des je
 - **Modèles** : le bouton **Importer un modèle 3D (.glb)** accepte ce qu'exportent [Blender](https://www.blender.org) (Fichier, Exporter, glTF 2.0, format « glTF Binary ») et [Blockbench](https://www.blockbench.net). Ne pas cocher la compression. Le modèle voyage dans le `.sb3`.
 - **Shaders** : un shader de fragments change `couleur`, `lumiere` et `opacite`; un shader de sommets change `position`. Ils lisent `temps`, `uv`, `position`, `monde`, `normale`, `bord` (1 sur le contour) et `choc` (1 après un coup). `bruit`, `nuage`, `hasard` et `arc_en_ciel` sont fournis. Une erreur donne sa ligne, en français.
 - **Comprendre** : ce bouton, dans le coin du jeu, montre les axes, les collisionneurs, les vecteurs de vitesse et d'accélération, laisse tourner autour de la scène, et arrête ou ralentit le temps, image par image.
+- **Inspecteur**, au même endroit : clique sur un objet pour voir et changer sa position, son matériau, sa masse et le reste pendant que le jeu roule. Chaque réglage montre le bloc et la ligne de Python à recopier.
 - Une position ou une vitesse mise à chaque image avance d'une image à la fois : pour poser beaucoup d'objets d'un coup, utiliser un bloc personnalisé « sans rafraîchir l'écran ».
 
 Exemple : `exemples/ile/ile.sb3`. Le dessin vient de [three.js](https://threejs.org) (MIT) et la physique de [Rapier](https://rapier.rs) (Apache-2.0).
