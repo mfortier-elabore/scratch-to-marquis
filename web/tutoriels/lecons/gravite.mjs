@@ -15,7 +15,9 @@ export default {
         },
         {
             titre: 'Observe la chute',
-            texte: 'Clique sur le *drapeau vert*. Remarque qu\'il part lentement et accélère. Il traverse le sol, et c\'est normal : on ne lui a rien dit du sol !',
+            texte: 'Clique sur le *drapeau vert*. Surveille sa vitesse, et ce qui se passe en bas.',
+            devine: {question: 'Que fera le renard en arrivant au sol ?', choix: ['Il s\'arrête', 'Il rebondit', 'Il passe à travers'], bon: 2,
+                surprise: 'Le sol est seulement un dessin : personne ne lui a dit qu\'il est solide. As-tu vu aussi qu\'il accélère ?'},
             jouer: {but: 'Laisse-le tomber', quand: p => p.drapeau && p.sprite('Renard').y < -120}
         },
         {
@@ -66,10 +68,35 @@ export default {
                 m.sol = m.sol || r.y <= -109;
                 return m.saute && Math.abs(r.x - m.x) > 40;
             }}
+        },
+        {
+            titre: 'À toi : sur la Lune',
+            texte: 'Mets la gravité du renard à *0.3*. Il s\'envole beaucoup trop haut ! Trouve la vitesse de saut qui le ramène à la *même hauteur* qu\'avant, environ *110 pas*.',
+            jouer: {but: 'Saute à 110 pas avec une gravité de 0.3', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const {y} = p.sprite('Renard'), sol = -110, ys = m.ys = m.ys || [];
+                if (y > sol + 0.5) { if (m.pose) ys.push(y); return m.dit || false; }
+                m.pose = true;
+                if (ys.length > 6) {
+                    // L'accélération : de combien la vitesse change à chaque image.
+                    const n = ys.length, g = (ys[1] - ys[0] - ys[n - 1] + ys[n - 2]) / (n - 2), haut = Math.max(...ys) - sol;
+                    m.dit = Math.abs(g - 0.3) > 0.05 ? `La gravité du saut est ${g.toFixed(1)}, pas 0.3.` : haut > 135 ? 'Trop haut ! Donne-lui moins de vitesse.' : haut < 90 ? 'Trop bas. Donne-lui plus de vitesse.' : true;
+                }
+                m.ys = [];
+                return m.dit || false;
+            }},
+            atoi: {
+                indices: [
+                    'La vitesse de saut est le *15* dans ton « si » du sol. Essaie un nombre, regarde, corrige.',
+                    'Avec une gravité plus faible, la vitesse baisse plus lentement, alors il monte plus longtemps. Il en faut donc moins au départ.',
+                    'La hauteur vaut vitesse × vitesse ÷ (2 × gravité). Avant : 15 × 15 ÷ 2 = 112. Maintenant : quelle vitesse donne 112 quand on divise par 0.6 ?'
+                ],
+                solution: [{sprite: 'Renard', scripts: {renard: [drapeau(), vitesse(0, 0), toujours(gravite(0.3), bouger(), auSol(si(appuie(1, 'haut'), vitesse(0, 8), jouerSon('saut'))),
+                    si(appuie(1, 'droite'), orienter(90), ajouterX(5), costumeSuivant()), si(appuie(1, 'gauche'), orienter(-90), ajouterX(-5), costumeSuivant()))]}}]
+            }
         }
     ],
     defis: [
-        'Mets la gravité à 0.3 : te voilà sur la Lune. Quelle vitesse de saut faut-il maintenant ?',
         'Fais un double saut : une variable compte les sauts et revient à 0 quand on touche le sol.',
         'Fais rebondir le ballon sur les murs de gauche et de droite aussi.'
     ]

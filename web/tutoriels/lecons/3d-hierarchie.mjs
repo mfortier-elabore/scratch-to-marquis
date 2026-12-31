@@ -1,4 +1,5 @@
 import {drapeau, toujours, forme, place, couleur, pivoter, enfantDe} from '../blocs.mjs';
+import {essaye, objet, parcouru} from '../regards.mjs';
 
 const pivot = (...fin) => [drapeau(), forme('vide'), ...fin];
 const terre = (...fin) => [drapeau(), forme('boule', 1, 1, 1), couleur('#3f8fe0'), enfantDe('Pivot de la Terre'), place(5, 0, 0), ...fin];
@@ -25,8 +26,10 @@ export default {
         },
         {
             titre: 'Une année',
-            texte: 'Lance le jeu. La Terre n\'a *aucun* bloc de mouvement, et pourtant elle fait le tour du Soleil.',
-            jouer: {pygame: true, but: 'Regarde la Terre tourner', quand: p => p.pygame},
+            texte: 'La Terre n\'a *aucun* bloc de mouvement. Lance le jeu et regarde-la.',
+            devine: {question: 'Que fera la Terre, sans bloc de mouvement ?', choix: ['Elle reste immobile', 'Elle fait le tour du Soleil'], bon: 1,
+                surprise: 'Son parent tourne, et un enfant suit toujours son parent.'},
+            jouer: {pygame: true, but: 'Regarde la Terre', quand: (p, m) => parcouru(m, 'terre', objet(p, 'Terre').ecran) > 0.4 || 'Suis la Terre des yeux…'},
             pourquoi: 'Le moteur multiplie la matrice du parent par celle de l\'enfant. Sans pivot, il faudrait calculer x = 5 × cos(angle) et z = -5 × sin(angle) à chaque image.'
         },
         {
@@ -51,7 +54,30 @@ export default {
         {
             titre: 'Ton système solaire',
             texte: 'Lance-le. Avec *Comprendre*, active la *caméra libre* et va voir la Terre de près : un côté est au jour, l\'autre dans la nuit.',
-            jouer: {pygame: true, but: 'Regarde tout tourner', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Va voir la Terre de près', quand: (p, m) => {
+                const tourne = parcouru(m, 'lune', objet(p, 'Lune').ecran) > 0.3;
+                return essaye(p, 'Caméra libre') ? tourne || 'Regarde tout tourner…' : 'Tout roule. Ouvre « Comprendre », puis « Caméra libre ».';
+            }}
+        },
+        {
+            titre: 'À toi : une deuxième lune',
+            texte: 'Donne à la Terre une *deuxième lune*, toujours *de l\'autre côté* de la Terre par rapport à la première. Elles tournent ensemble, comme les deux bouts d\'un bâton.',
+            jouer: {pygame: true, but: 'Deux lunes face à face autour de la Terre', quand: (p, m) => {
+                const autour = Object.entries(p.jeu.distances.Terre || {}).filter(([, d]) => d > 0.6 && d < 3).map(([nom, d]) => ({nom, d}));
+                if (autour.length < 2) return 'Je vois une seule lune autour de la Terre.';
+                const face = autour.some(a => autour.some(z => a !== z && p.jeu.distances[a.nom][z.nom] > 0.97 * (a.d + z.d)));
+                m.depuis = face ? m.depuis ?? p.jeu.temps : null;
+                if (!face) return 'Elles sont deux, mais pas face à face.';
+                return p.jeu.temps - m.depuis >= 2 || 'Regarde si elles restent face à face…';
+            }},
+            atoi: {
+                indices: [
+                    'Pas besoin de tout refaire : *duplique* le sprite Lune avec un clic droit, en bas à droite.',
+                    'Les deux lunes peuvent avoir le *même parent*. Il tourne une fois pour les deux.',
+                    'La position se compte à partir du parent. Si 1.2 est à droite, où est *-1.2* ?'
+                ],
+                solution: [{sprite: 'Lune2', dupliquer: 'Lune', scripts: {lune: [drapeau(), forme('boule', 0.35, 0.35, 0.35), couleur('#d9a68a'), enfantDe('Pivot de la Lune'), place(-1.2, 0, 0)]}}]
+            }
         }
     ],
     defis: [

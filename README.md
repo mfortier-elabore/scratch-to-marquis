@@ -63,7 +63,7 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 
 ## Les tutoriels
 
-Le bouton **Tutoriels** de l'éditeur ouvre vingt-trois leçons en trois parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, « Créateur de jeux », pour aller plus loin vers 11 à 13 ans, et « La vraie 3D » : repères, lumières, hiérarchie, images clés, physique, personnage, shaders, modèles `.glb` et particules. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
+Le bouton **Tutoriels** de l'éditeur ouvre vingt-trois leçons en trois parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, « Créateur de jeux », pour aller plus loin vers 11 à 13 ans, et « La vraie 3D » : repères, lumières, hiérarchie, images clés, physique, personnage, shaders, modèles `.glb` et particules. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Avant de jouer, une question demande de prédire ce qui va arriver. Les étapes à jouer regardent ce qui se passe vraiment dans la partie, en 2D comme en 3D, et la consigne reste visible à côté du jeu. Chaque leçon finit par « À toi », un petit problème sans image : des indices s'ouvrent un à un, et c'est le résultat qui est vérifié, pas les blocs. Le navigateur retient où chaque leçon est rendue, et ce qui a été réussi ou seulement vu.
 
 Une adresse mène droit à une leçon : `editeur/editor.html?tutoriels=pommes`. Pour en écrire une, voir `web/tutoriels/LISEZMOI.md`.
 
@@ -233,7 +233,7 @@ node tests/test_cartes.mjs
 node tests/test_tutoriels.mjs
 ```
 
-Le dernier demande Playwright : il suit toutes les leçons dans l'éditeur, puis traduit chaque jeu terminé.
+Le dernier demande Playwright : il suit toutes les leçons dans l'éditeur, joue à chaque étape à jouer (`tests/jouer_lecons.mjs`), vérifie que « À toi » est refusée sans solution et acceptée avec, puis traduit chaque jeu terminé.
 
 Les tests rejouent la même partie que le moteur de TurboWarp, avec les mêmes touches et le même hasard, et exigent des positions, des variables et des plans identiques à chaque image : 6000 images de Pong, 3000 de Casse-Briques, 1800 de Canons, 420 d'un projet témoin (`tests/temoins.sb3`) qui passe par les blocs de base, et 400 d'un autre (`tests/marquis.sb3`) pour les blocs Marquis.
 

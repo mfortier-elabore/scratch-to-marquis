@@ -1,6 +1,9 @@
-import {drapeau, toujours, quandTouche, animer, place} from '../blocs.mjs';
+import {drapeau, toujours, quandTouche, animer, place, repeter, mettre, variable, bloc} from '../blocs.mjs';
+import {essaye, objet, parcouru, touche} from '../regards.mjs';
 
 const saut = (monte, descend, ...choc) => [drapeau(), place(0, 0.5, 0), toujours(animer('position', 0, 3, 0, 0.45, monte), animer('position', 0, 0.5, 0, 0.45, descend), ...choc)];
+
+const rebondit = (p, m) => parcouru(m, 'balle', objet(p, 'Balle').position) > 1.8 || 'Regarde la balle…';
 
 export default {
     etapes: [
@@ -14,7 +17,7 @@ export default {
         {
             titre: 'Une balle robot',
             texte: 'Lance le jeu. Elle bouge, mais quelque chose cloche : elle va toujours à la *même vitesse*.',
-            jouer: {pygame: true, but: 'Regarde la balle', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Regarde la balle', quand: (p, m) => rebondit(p, m)}
         },
         {
             titre: 'Change les courbes',
@@ -26,7 +29,9 @@ export default {
         {
             titre: 'Déjà mieux',
             texte: 'Relance. Les poses clés sont les mêmes, seul le *rythme* a changé.',
-            jouer: {pygame: true, but: 'Regarde la différence', quand: p => p.pygame}
+            devine: {question: 'Où la balle semblera-t-elle rester le plus longtemps ?', choix: ['En haut', 'En bas', 'Pareil partout'], bon: 0,
+                surprise: 'Elle freine en arrivant en haut et repart doucement. Les animateurs disent qu\'elle « flotte » à son sommet.'},
+            jouer: {pygame: true, but: 'Regarde la différence', quand: (p, m) => rebondit(p, m)}
         },
         {
             titre: 'Elle s\'écrase',
@@ -45,7 +50,34 @@ export default {
         {
             titre: 'Vivante !',
             texte: 'Lance le jeu et appuie sur *espace*. Avec *Comprendre*, passe au *ralenti* pour voir l\'écrasement.',
-            jouer: {pygame: true, but: 'Joue avec la balle', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Fais tourner la balle, puis regarde au ralenti', quand: p => (touche(p, ' ') ? essaye(p, 'Ralenti') || 'Maintenant, ouvre « Comprendre », puis « Ralenti ».' : 'La balle saute. Appuie sur espace.')}
+        },
+        {
+            titre: 'À toi : elle perd son élan',
+            texte: 'Une vraie balle rebondit *de moins en moins haut*. Fais-lui faire au moins *4 bonds*, chacun plus petit que celui d\'avant.',
+            jouer: {pygame: true, but: '4 bonds, de plus en plus petits', quand: (p, m) => {
+                const y = objet(p, 'Balle').position[1];
+                m.sommets = m.sommets || [];
+                if (m.y !== undefined) {
+                    if (y > m.y + 0.02) m.monte = true;
+                    if (y < m.y - 0.02 && m.monte) { m.monte = false; m.sommets.push(m.y); }
+                }
+                m.y = y;
+                let suite = 1;
+                for (let i = 1; i < m.sommets.length; i++) suite = m.sommets[i] < m.sommets[i - 1] - 0.12 ? suite + 1 : 1;
+                m.bonds = Math.max(m.bonds || 0, suite);
+                if (m.bonds >= 4) return true;
+                return m.sommets.length < 3 ? 'Regarde la balle…' : m.bonds > 1 ? 'Ça baisse ! Il faut 4 bonds de plus en plus petits.' : 'Tous les bonds ont la même hauteur.';
+            }},
+            atoi: {
+                indices: [
+                    'La hauteur du bond est le *3* de ta première image clé. Pour qu\'elle change, mets une *variable* à la place.',
+                    'Après chaque bond, la hauteur diminue. Une vraie balle perd une *partie* de sa hauteur : multiplie-la par 0.7.',
+                    'Remplace *répéter indéfiniment* par *répéter 5*, sinon elle finirait par passer sous le sol.'
+                ],
+                solution: [{sprite: 'Balle', creer: 'hauteur', scripts: {saut: [drapeau(), place(0, 0.5, 0), mettre('hauteur', 3.5), repeter(5, animer('position', 0, variable('hauteur'), 0, 0.45, 'freine'), animer('position', 0, 0.5, 0, 0.45, 'accélère'),
+                    mettre('hauteur', bloc('operator_multiply', {NUM1: variable('hauteur'), NUM2: 0.7})))]}}]
+            }
         }
     ],
     defis: [

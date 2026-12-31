@@ -1,4 +1,4 @@
-import {drapeau, toujours, mettreX, sourisX, ajouterY, si, touche, allerXY, hasard, ajouter, mettre, jouerSon, inf, y} from '../blocs.mjs';
+import {drapeau, toujours, mettreX, sourisX, ajouterY, si, touche, allerXY, hasard, ajouter, mettre, jouerSon, inf, y, attendre, attendreQue, egal, variable, dire} from '../blocs.mjs';
 
 const enHaut = () => allerXY(hasard(-200, 200), 160);
 const tombe = (...suite) => [drapeau(), toujours(ajouterY(-5), ...suite)];
@@ -15,6 +15,8 @@ export default {
         {
             titre: 'Essaie le panier',
             texte: 'Clique sur le *drapeau vert*, puis bouge ta souris au-dessus de la scène.',
+            devine: {question: 'Si tu montes la souris, le panier montera-t-il ?', choix: ['Oui', 'Non'], bon: 1,
+                surprise: 'On a changé seulement x, de gauche à droite. Personne ne lui a parlé de y !'},
             jouer: {but: 'Promène le panier', quand: (p, m) => {
                 const {x} = p.sprite('Panier');
                 m.min = Math.min(m.min ?? x, x);
@@ -61,6 +63,25 @@ export default {
             titre: 'Joue !',
             texte: 'Ton jeu est prêt. Attrape *5 pommes* !',
             jouer: {but: 'Attrape 5 pommes', quand: p => p.drapeau && p.variable('points') >= 5}
+        },
+        {
+            titre: 'À toi : la victoire',
+            texte: 'Quand tu as *5 points*, le *panier* dit « Bravo ! ». Pas avant ! Il n\'y a pas d\'image : tu connais déjà presque tous les blocs.',
+            jouer: {but: 'Le panier te félicite à 5 points', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const {bulle} = p.sprite('Panier'), points = Number(p.variable('points'));
+                m.muet = m.muet || points < 5 && !bulle;
+                if (bulle && points < 5) return 'Il parle trop tôt. Il doit attendre 5 points.';
+                return Boolean(m.muet && bulle);
+            }},
+            atoi: {
+                indices: [
+                    'Fais un nouveau script sur le *Panier*. Il commence avec le drapeau vert.',
+                    'Le bloc *attendre jusqu\'à ce que* arrête le script en attendant que quelque chose soit vrai. Mets dedans *points = 5*.',
+                    'S\'il parle tout de suite, c\'est qu\'il voit les points de la partie d\'avant. Fais-le attendre 1 seconde au début.'
+                ],
+                solution: [{sprite: 'Panier', scripts: {bravo: [drapeau(), attendre(1), attendreQue(egal(variable('points'), 5)), dire('Bravo !')]}}]
+            }
         }
     ],
     defis: [

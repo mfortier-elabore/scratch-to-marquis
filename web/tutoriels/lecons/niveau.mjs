@@ -1,4 +1,5 @@
 import {drapeau, toujours, poserNiveau, allerXY, cameraSuit, si, appuie, orienter, allerVers, tomber, sauter, jouerSon, egal, tuile, x, y, estTombe, vitesse, costumeSuivant, direPendant, ou} from '../blocs.mjs';
+import {deuxAllures} from '../regards.mjs';
 
 const debut = () => [drapeau(), poserNiveau('niveau', 40), allerXY(-180, -79), cameraSuit()];
 const marche = () => [
@@ -32,6 +33,8 @@ export default {
         {
             titre: 'Explore',
             texte: 'Avance vers la droite et saute par-dessus le trou. La caméra te suit : le monde est plus large que l\'écran.',
+            devine: {question: 'Dans les airs, peux-tu sauter une deuxième fois ?', choix: ['Oui', 'Non'], bon: 1,
+                surprise: 'Le bloc « sauter » vérifie que tu es au sol. Dans la leçon sur la gravité, c\'est ton « si » qui faisait ce travail.'},
             jouer: {but: 'Va loin à droite', quand: p => p.drapeau && p.sprite('Renard').x > 320}
         },
         {
@@ -65,6 +68,27 @@ export default {
             titre: 'Finis ton niveau',
             texte: 'Peux-tu te rendre au drapeau ? Si c\'est impossible, change ton niveau.',
             jouer: {but: 'Touche le drapeau', quand: p => p.drapeau && Boolean(p.sprite('Renard').bulle)}
+        },
+        {
+            titre: 'À toi : la course',
+            texte: 'Quand on garde le *bouton B* enfoncé, le renard *court* : il avance plus vite. Quand on le lâche, il marche comme avant.',
+            jouer: {but: 'Marche, puis cours avec B', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const {x} = p.sprite('Renard'), pas = Math.abs(x - (m.x ?? x));
+                m.x = x;
+                return pas < 40 && deuxAllures(m, pas, 1.3, 0.5);
+            }},
+            atoi: {
+                indices: [
+                    'Au clavier, le bouton B est la touche *K*. Garde-la enfoncée en même temps qu\'une flèche.',
+                    'Le bloc *joueur 1 appuie sur B* peut aller dans un « si », à l\'intérieur du « si » de la flèche droite.',
+                    'Dans ce nouveau « si », ajoute simplement un deuxième *aller vers la droite*. Les pas s\'additionnent.'
+                ],
+                solution: [{sprite: 'Renard', scripts: {renard: [...debut(), toujours(
+                    si(appuie(1, 'droite'), orienter(90), allerVers('la droite', 5), si(appuie(1, 'B'), allerVers('la droite', 4)), costumeSuivant()),
+                    si(appuie(1, 'gauche'), orienter(-90), allerVers('la gauche', 5), si(appuie(1, 'B'), allerVers('la gauche', 4)), costumeSuivant()),
+                    saut(), tomber(0.8), retour(ou(ici('lave'), estTombe())), si(ici('drapeau'), jouerSon('bravo'), direPendant('Gagné !', 2)))]}}]
+            }
         }
     ],
     defis: [

@@ -1,4 +1,4 @@
-import {drapeau, toujours, allerA, montrer, cacher, attendre, quandClic, ajouter, mettre, jouerSon, direPendant, stopTout, hasard, costumeSuivant} from '../blocs.mjs';
+import {drapeau, toujours, allerA, montrer, cacher, attendre, quandClic, ajouter, mettre, jouerSon, direPendant, stopTout, hasard, costumeSuivant, bloc} from '../blocs.mjs';
 
 export default {
     etapes: [
@@ -18,6 +18,8 @@ export default {
         {
             titre: 'Regarde-le faire',
             texte: 'Clique sur le *drapeau vert* et regarde ton fantôme pendant quelques secondes.',
+            devine: {question: 'Combien de temps dure un tour complet de la boucle ?', choix: ['1 seconde', '2 secondes'], bon: 1,
+                surprise: 'Une seconde visible et une seconde caché : 1 + 1 = 2.'},
             jouer: {but: 'Vois-le disparaître', quand: (p, m) => {
                 if (!p.drapeau) return false;
                 m[p.sprite('Fantôme').visible ? 'vu' : 'cache'] = true;
@@ -55,10 +57,33 @@ export default {
             sprite: 'Fantôme',
             scripts: {fantome: [drapeau(), mettre('points', 0), toujours(allerA('_random_'), costumeSuivant(), montrer(), attendre(hasard(0.5, 2)), cacher(), attendre(1))]},
             astuce: 'Avec 0.5 et 2, l\'ordinateur choisit aussi des nombres à virgule. Écris un point à la place de la virgule.'
+        },
+        {
+            titre: 'À toi : il rapetisse',
+            texte: 'Chaque fois que tu l\'attrapes, le fantôme devient *un peu plus petit*. Au début d\'une partie, il reprend sa taille normale.',
+            jouer: {but: 'Attrape-le 3 fois, de plus en plus petit', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const {taille} = p.sprite('Fantôme'), points = Number(p.variable('points'));
+                if (taille < m.taille) m.fois = (m.fois || 0) + 1;
+                m.taille = taille;
+                if (m.fois > points + 1) return 'Il rapetisse sans être attrapé. Seulement quand on clique dessus !';
+                if (points >= 1 && !m.fois) return 'Tu l\'as attrapé, mais sa taille n\'a pas changé.';
+                return points >= 3 && m.fois >= 3;
+            }},
+            atoi: {
+                indices: [
+                    'Cherche un bloc qui parle de *taille* dans la catégorie Apparence. Il y en a deux.',
+                    '*Ajouter à la taille*, avec un moins, le rend plus petit. Quel script roule quand on clique sur lui ?',
+                    'Pour lui redonner sa taille, place *mettre la taille à 100* sous le drapeau vert.'
+                ],
+                solution: [{sprite: 'Fantôme', scripts: {
+                    clic: [quandClic(), ajouter('points', 1), jouerSon('hou'), cacher(), bloc('looks_changesizeby', {CHANGE: -15})],
+                    fantome: [drapeau(), bloc('looks_setsizeto', {SIZE: 100}), mettre('points', 0), toujours(allerA('_random_'), costumeSuivant(), montrer(), attendre(hasard(0.5, 2)), cacher(), attendre(1))]
+                }}]
+            }
         }
     ],
     defis: [
-        'Rends le fantôme plus petit avec « mettre la taille à » : il sera plus dur à attraper.',
         'Duplique le fantôme pour en avoir deux.',
         'Enlève 1 point quand on clique sur la lune par erreur.'
     ]

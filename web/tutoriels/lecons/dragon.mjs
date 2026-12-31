@@ -1,11 +1,11 @@
-import {drapeau, toujours, repeter, ajouterX, definir, appeler, cloner, attendre, quandClone, allerA, montrer, cacher, orienterVers, jusqua, touche, avancer, si, ajouter, supprimerClone, mettre, attendreQue, inf, variable, jouerSon, stopTout, costume, direPendant} from '../blocs.mjs';
+import {drapeau, toujours, repeter, ajouterX, definir, appeler, cloner, attendre, quandClone, allerA, montrer, cacher, orienterVers, jusqua, touche, avancer, si, ajouter, supprimerClone, mettre, attendreQue, inf, variable, jouerSon, stopTout, costume, direPendant, effet} from '../blocs.mjs';
 
 export default {
     etapes: [
         {
             titre: 'Regarde d\'abord',
             texte: 'Clique sur le drapeau vert. Le chevalier suit ta souris et tire tout seul : ses scripts sont déjà faits. Mais le dragon dort… À toi de lui donner vie !',
-            jouer: {but: 'Lance le jeu', quand: (p, m) => p.drapeau && (m.n = (m.n || 0) + 1) > 6}
+            jouer: {but: 'Lance le jeu', quand: (p, m) => p.drapeau && Date.now() - (m.debut = m.debut || Date.now()) > 1500}
         },
         {
             titre: 'Fabrique ton propre bloc',
@@ -58,15 +58,36 @@ export default {
         {
             titre: 'Bats le dragon !',
             texte: 'Bouge avec la souris. Évite le feu !',
+            devine: {question: 'Une boule de feu part vers toi et tu te déplaces. Que fait-elle ?', choix: ['Elle te suit', 'Elle va où tu étais'], bon: 1,
+                surprise: 'Elle vise une seule fois, au départ. Bouger au bon moment, c\'est toute la tactique.'},
             jouer: {but: 'Enlève 15 vies au dragon', quand: (p, m) => {
                 const vies = Number(p.variable('vies du dragon'));
                 if (p.drapeau && vies >= 15) m.debut = true;
                 return m.debut && vies <= 5;
             }}
+        },
+        {
+            titre: 'À toi : le dragon enragé',
+            texte: 'Quand il lui reste *moins de 5 vies*, le dragon se fâche pour de vrai et *change de couleur*. Pas avant, sinon ce n\'est plus une surprise !',
+            jouer: {but: 'Rends le dragon enragé sous 5 vies', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const vies = Number(p.variable('vies du dragon')), {couleur} = p.sprite('Dragon');
+                if (vies >= 5 && !couleur) m.calme = true;
+                if (vies >= 5 && couleur) return 'Il change de couleur trop tôt.';
+                return Boolean(m.calme && vies > 0 && couleur);
+            }},
+            atoi: {
+                indices: [
+                    'Un nouveau script sur le *Dragon*, comme celui qui surveille la victoire : drapeau vert, puis *attendre jusqu\'à ce que*.',
+                    'La couleur se change avec *ajouter à l\'effet couleur*, dans Apparence.',
+                    'S\'il change tout de suite, il a vu les vies de la partie d\'avant. Tu as déjà réglé ce problème pour le chevalier.'
+                ],
+                solution: [{sprite: 'Dragon', scripts: {rage: [drapeau(), attendre(1), attendreQue(inf(variable('vies du dragon'), 5)), effet('COLOR', 100)]}}]
+            }
         }
     ],
     defis: [
-        'Ajoute une troisième phase : sous 4 vies, le dragon change de couleur et crache deux fois.',
+        'Ajoute une troisième phase : quand il est enragé, le dragon crache deux fois de suite.',
         'Donne une entrée à ton bloc : « voler de (distance) ». Le dragon peut alors faire de petits et de grands vols.',
         'Affiche les vies avec une barre qui rétrécit au lieu d\'un nombre.'
     ]

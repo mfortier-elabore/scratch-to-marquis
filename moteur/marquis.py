@@ -2256,12 +2256,18 @@ class Objet3D:
         eau, néon, hologramme, arc-en-ciel, dessin animé, pierre, aucun) ou le
         tien, en GLSL. Il change `couleur`, `lumiere` et `opacite` à partir de
         `temps`, `uv`, `position`, `monde`, `normale`, `bord` et `choc`."""
-        _verifier(self._pont.shader(self._id, texte(code), False))
+        self._shader(code, False)
 
     def shader_sommets(self, code):
         """Le shader de sommets, qui déforme l'objet, en GLSL. Il change
         `position` à partir de `temps`, `normale`, `uv` et `choc`."""
-        _verifier(self._pont.shader(self._id, texte(code), True))
+        self._shader(code, True)
+
+    def _shader(self, code, sommets):
+        # Entre trois guillemets, le code commence souvent sur la ligne suivante :
+        # sans elle, une erreur donne le numéro de ligne qu'on voit dans le bloc.
+        code = texte(code)
+        _verifier(self._pont.shader(self._id, code[1:] if code.startswith("\n") else code, sommets))
 
     def lumiere(self, couleur="#ffffff", intensite=30, portee=10):
         """Une lumière ponctuelle au centre de l'objet : elle éclaire autour."""

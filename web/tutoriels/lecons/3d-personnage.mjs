@@ -1,4 +1,5 @@
-import {drapeau, toujours, si, sinon, inf, appuie, trois, forme, place, couleur, corps, pivoter, touche3d, cloner, quandClone, montrer, repeter, hasard, attendreQue, ajouter, mettre, jouerSon, supprimerClone} from '../blocs.mjs';
+import {drapeau, toujours, si, sinon, inf, appuie, trois, forme, place, couleur, corps, pivoter, touche3d, cloner, quandClone, montrer, repeter, hasard, attendreQue, ajouter, mettre, jouerSon, supprimerClone, jusqua, egal, variable} from '../blocs.mjs';
+import {objet, parcouru} from '../regards.mjs';
 
 const avancer = V => trois('Avancer', {V});
 const joueur = (...boucle) => [drapeau(), forme('capsule', 0.9, 1.8, 0.9), couleur('#ff8a3d'), place(0, 2, 8), corps('dynamique', 1, 'bloquée'),
@@ -41,7 +42,15 @@ export default {
         {
             titre: 'Promène-toi',
             texte: 'Lance le jeu et monte sur les blocs mauves. Au clavier, on saute avec *L*.',
-            jouer: {pygame: true, but: 'Explore ton terrain', quand: p => p.pygame}
+            devine: {question: 'En plein saut, tu lâches la flèche. Que fait le joueur ?', choix: ['Il continue vers l\'avant', 'Il tombe tout droit'], bon: 1,
+                surprise: 'Sans la touche, ton code remet sa vitesse vers l\'avant à 0, même dans les airs. Beaucoup de jeux choisissent ça : c\'est moins réaliste, mais plus facile à diriger.'},
+            jouer: {pygame: true, but: 'Marche et saute', quand: (p, m) => {
+                const [x, y, z] = objet(p, 'Joueur').position;
+                if (m.sol && y > 1.7) m.saut = true;
+                m.sol = m.sol || y < 1.1;
+                const marche = parcouru(m, 'joueur', [x, z]) > 4;
+                return marche && m.saut || (marche ? 'Belle promenade ! Maintenant, saute avec L.' : 'Avance avec la flèche haut.');
+            }}
         },
         {
             titre: 'Des pièces',
@@ -70,11 +79,45 @@ export default {
         {
             titre: 'Ton premier jeu 3D',
             texte: 'Ramasse les dix pièces.',
-            jouer: {pygame: true, but: 'Joue à ton jeu', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Ramasse les dix pièces', quand: p => Number(p.jeu.variables.points) >= 10 || 'Ramasse les dix pièces.'}
+        },
+        {
+            titre: 'À toi : contre la montre',
+            texte: 'Ajoute un *chronomètre* : une variable qui compte les *secondes* depuis le début, et qui *s\'arrête* quand les dix pièces sont ramassées. Ton record ?',
+            jouer: {pygame: true, but: 'Finis avec un chronomètre qui s\'arrête', quand: (p, m) => {
+                const {temps, variables} = p.jeu, fini = Number(variables.points) >= 10;
+                m.suivi = m.suivi || {};
+                let compte = false, arrete = false;
+                for (const [nom, v] of Object.entries(variables)) {
+                    if (nom === 'points' || typeof v !== 'number') continue;
+                    const s = m.suivi[nom] = m.suivi[nom] || {v, temps};
+                    if (!fini && temps - s.temps >= 3) {
+                        s.bon = Math.abs((v - s.v) / (temps - s.temps) - 1) < 0.15;
+                        s.bouge = v !== s.v;
+                        Object.assign(s, {v, temps});
+                    }
+                    compte = compte || s.bon;
+                    m.bouge = m.bouge || s.bouge;
+                    if (fini && s.bon) {
+                        if (v !== s.fin) Object.assign(s, {fin: v, depuis: temps});
+                        arrete = arrete || temps - s.depuis >= 1.5;
+                    }
+                }
+                if (arrete) return true;
+                if (compte) return fini ? 'Dix pièces ! Est-ce que le chronomètre s\'arrête ?' : 'Le chronomètre marche. Ramasse les dix pièces.';
+                return temps < 4 ? 'Je surveille tes variables…' : m.bouge ? 'Une variable change, mais pas de 1 par seconde.' : 'Je ne vois pas de variable qui compte les secondes.';
+            }},
+            atoi: {
+                indices: [
+                    'Crée une variable *chrono* et un nouveau script sur le Joueur. Elle commence à 0.',
+                    'À chaque image, ajoute la *durée d\'une image en secondes*. Les vrais moteurs font la même chose, et l\'appellent *delta time*.',
+                    'Au lieu de répéter indéfiniment, *répète jusqu\'à ce que* points soit égal à 10.'
+                ],
+                solution: [{sprite: 'Joueur', creer: 'chrono', scripts: {chrono: [drapeau(), mettre('chrono', 0), jusqua(egal(variable('points'), 10), ajouter('chrono', trois('Duree', {})))]}}]
+            }
         }
     ],
     defis: [
-        'Ajoute un chronomètre et un message de victoire à 10 points.',
         'Change la vue pour « yeux » : ton jeu devient à la première personne.',
         'Ajoute un ennemi avec « regarder Joueur » et « marcher vers l\'avant ».'
     ]

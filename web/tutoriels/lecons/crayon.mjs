@@ -57,7 +57,7 @@ export default {
         },
         {
             titre: 'Une fleur de carrés',
-            texte: 'Mets ta boucle dans une *autre boucle* de 36 tours, et ajoute *tourner de 10 degrés* après chaque carré. Prédis ce qui va arriver !',
+            texte: 'Mets ta boucle dans une *autre boucle* de 36 tours, et ajoute *tourner de 10 degrés* après chaque carré.',
             sprite: 'Étoile',
             scripts: {fleur: [quandTouche('c'), styloBas(), repeter(36, repeter(4, avancer(60), tournerDroite(90)), tournerDroite(10)), styloHaut()]},
             pourquoi: '36 carrés, tournés de 10 degrés chaque fois : 36 fois 10 font 360, un tour complet.'
@@ -65,15 +65,43 @@ export default {
         {
             titre: 'Regarde la fleur',
             texte: 'Clique sur la scène et appuie sur *c*. Pour recommencer, efface avec espace.',
+            devine: {question: 'Que vont dessiner les 36 carrés tournés ?', choix: ['Un gros carré', 'Une fleur ronde', 'Une ligne'], bon: 1,
+                surprise: 'Chaque carré est tourné un peu plus que celui d\'avant, jusqu\'à faire le tour.'},
             jouer: {sansDrapeau: true, but: 'Fais dessiner l\'étoile', quand: (p, m) => {
                 const {direction} = p.sprite('Étoile');
                 m.vus = (m.vus || new Set()).add(Math.round(direction / 10));
                 return m.vus.size >= 12;
             }}
+        },
+        {
+            titre: 'À toi : un triangle',
+            texte: 'Quand tu appuies sur *t*, l\'étoile dessine un *triangle* avec 3 côtés pareils, et elle revient à son point de départ.',
+            jouer: {sansDrapeau: true, but: 'Dessine un triangle avec la touche t', quand: (p, m) => {
+                const {x, y} = p.sprite('Étoile'), stylo = p.cible('Étoile').getCustomState('Scratch.pen'), long = (a, z) => Math.hypot(a[0] - z[0], a[1] - z[1]);
+                const coins = m.coins = m.coins || [[x, y]], n = coins.length;
+                if (long(coins[n - 1], [x, y]) < 0.5) return m.faux || false;
+                // Un petit pas dans la même direction allonge le même côté.
+                const droit = n > 1 && Math.abs(long(coins[n - 2], coins[n - 1]) + long(coins[n - 1], [x, y]) - long(coins[n - 2], [x, y])) < 0.01;
+                if (droit) coins.pop();
+                coins.push([x, y]);
+                m.trace = m.trace || Boolean(stylo && stylo.penDown);
+                const [a, b, c, d] = coins.slice(-4), cotes = d ? [long(a, b), long(b, c), long(c, d)] : [];
+                if (d && Math.min(...cotes) > 10 && Math.max(...cotes) < 1.03 * Math.min(...cotes) && long(a, d) < 2) return m.trace || 'La forme est bonne, mais le stylo n\'écrit pas.';
+                m.faux = coins.length > 5 ? 'Ce n\'est pas encore un triangle qui se referme. Regarde l\'angle.' : '';
+                return m.faux || false;
+            }},
+            atoi: {
+                indices: [
+                    'Ton carré répète 4 fois « avancer, tourner ». Combien de côtés a un triangle ?',
+                    'En faisant le tour d\'une forme, l\'étoile tourne de *360 degrés* en tout. Le carré : 4 fois 90. Le triangle : 3 fois combien ?',
+                    'N\'oublie pas le stylo : en position d\'écriture au début, relevé à la fin.'
+                ],
+                solution: [{sprite: 'Étoile', scripts: {triangle: [quandTouche('t'), styloBas(), repeter(3, avancer(80), tournerDroite(120)), styloHaut()]}}]
+            }
         }
     ],
     defis: [
-        'Change 4 et 90 pour 3 et 120, puis pour 5 et 72. Quelles formes obtiens-tu ?',
+        'Et un pentagone, avec 5 côtés ? Et une étoile à 5 branches ?',
         'Ajoute la couleur arc-en-ciel à la fleur.',
         'Fais un tampon : le bloc « estampiller » colle une image du sprite sur la feuille.'
     ]

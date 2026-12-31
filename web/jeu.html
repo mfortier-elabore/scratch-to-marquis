@@ -56,6 +56,28 @@ def ouvrir(fichier):
 def image():
     return next(partie, "fini") != "fini"
 
+def etat_du_jeu():
+    """Ce qu'une leçon regarde pour savoir si le but est atteint, en JSON."""
+    import json, math
+    rond = lambda v: round(float(v), 3) if math.isfinite(v) else 0
+    objets, pont = [], jeu._scene3d._pont
+    for s in jeu.sprites[1:200]:
+        o = {"nom": s.nom, "clone": s.est_clone, "id": id(s), "x": rond(s._x), "y": rond(s._y), "taille": rond(s._taille), "visible": bool(s._visible)}
+        if s._objet3d:
+            i = s._objet3d._id
+            for nom, lettre in (("position", "p"), ("rotation", "r"), ("echelle", "e"), ("vitesse", "v")):
+                o[nom] = [rond(pont.lire(i, lettre + a)) for a in "xyz"]
+            o["ecran"] = [rond(v) for v in pont.projeter(i)]
+        objets.append(o)
+    # La distance entre les originaux : c'est la vraie, même entre parents et enfants.
+    originaux = [s for s in jeu.sprites[1:] if s._objet3d and not s.est_clone][:12]
+    distances = {a.nom: {b.nom: rond(pont.distance(a._objet3d._id, b._objet3d._id)) for b in originaux if b is not a} for a in originaux}
+    variables = {k: v for k, v in vars(jeu).items() if k not in d_origine and k[0] != "_" and isinstance(v, (int, float, str))}
+    variables = {k: rond(v) if isinstance(v, float) else v for k, v in variables.items()}
+    return json.dumps({"objets": objets, "distances": distances, "variables": variables})
+
+d_origine = set(vars(marquis.Jeu()))
+
 def pour_le_pi():
     """Le contenu à copier dans roms/ports : nom.sh et le dossier du jeu."""
     tampon = io.BytesIO()
@@ -144,6 +166,30 @@ addEventListener('message', ({source, data: {quoi, valeur}}) => {
   if (quoi === 'pianoRefuse') dire('sortie', 'Le piano MIDI ne répond pas : ' + valeur);
 });
 
+// Une leçon peut demander de suivre la partie (« observer »), pour vérifier son
+// but : où sont les objets, ce qu'on voit, les touches et les boutons essayés.
+let observe = false, imagesVues = 0;
+const essais = {touches: new Set(), vues: new Set()}, petite = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+[petite.canvas.width, petite.canvas.height] = [48, 36];
+addEventListener('keydown', e => essais.touches.add(e.key), true);
+addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#comprendre button');
+  if (b && b.ariaPressed !== 'false') essais.vues.add(b.textContent);
+});
+addEventListener('input', e => {
+  const l = e.target.closest && e.target.closest('#inspecteur label');
+  if (l) essais.vues.add(`réglage ${l.firstChild.textContent}`);
+});
+const temoigner = (py, toile, ips) => {
+  const etat = {...JSON.parse(py.runPython('etat_du_jeu()')), temps: images / ips, touches: [...essais.touches], vues: [...essais.vues]};
+  // Une toute petite copie de l'image, tout de suite après le dessin : 48 par 36 couleurs.
+  if (toile && ++imagesVues % 4 === 1) {
+    petite.drawImage(toile, 0, 0, 48, 36);
+    etat.image = petite.getImageData(0, 0, 48, 36).data;
+  }
+  dire('temoin', etat);
+};
+
 // projet : un .sb3; ou fichiers : {chemin: octets}, un jeu tout en Python.
 const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) => {
   try {
@@ -222,7 +268,7 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
     addEventListener('message', e => {
       if (e.origin === location.origin && e.data.quoi === 'pi') zip();
     });
-    let prochain = performance.now();
+    let prochain = performance.now(), dernier = 0;
     const boucle = t => {
       if (t >= prochain - 1) {
         prochain = Math.max(prochain + 1000 / ips, t - 100);
@@ -230,6 +276,10 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
         try {
           if (!surveiller(image)) return dire('fini');
           window.images++;
+          if (observe && t - dernier >= 100) {
+            dernier = t;
+            temoigner(py, scene3d && scene3d.toiles[0], ips);
+          }
         } catch (e) {
           return erreur(e);
         }
@@ -243,7 +293,9 @@ const jouer = async ({nom, projet, fichiers, principal, exporter, versPython}) =
 };
 
 addEventListener('message', e => {
-  if (e.origin === location.origin && e.data.quoi === 'jouer') jouer(e.data);
+  if (e.origin !== location.origin) return;
+  if (e.data.quoi === 'observer') observe = true;
+  if (e.data.quoi === 'jouer') jouer(e.data);
 });
 dire('charge');
 </script>

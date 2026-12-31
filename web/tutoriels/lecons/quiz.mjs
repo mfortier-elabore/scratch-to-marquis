@@ -46,6 +46,8 @@ export default {
         {
             titre: 'Réponds au quiz',
             texte: 'Clique sur le drapeau vert et réponds aux trois questions.',
+            devine: {question: 'Si tu écris une bonne réponse sans majuscule, est-elle acceptée ?', choix: ['Oui', 'Non'], bon: 0,
+                surprise: 'Pour Scratch, « Mercure » et « mercure » sont égaux. En Python, ils seraient différents !'},
             jouer: {but: 'Trouve 2 bonnes réponses', quand: p => p.drapeau && p.variable('points') >= 2}
         },
         {
@@ -59,6 +61,28 @@ export default {
             },
             faire: 'quiz',
             pourquoi: 'Tu n\'as pas touché au code, et pourtant ton jeu est plus long. Séparer les données du code, c\'est un truc de pro.'
+        },
+        {
+            titre: 'À toi : le mot de la fin',
+            texte: 'À la fin, le hibou dit un message *spécial* si toutes les réponses sont bonnes, et un *autre message* sinon. Joue ensuite deux fois : une partie parfaite, et une avec une erreur.',
+            jouer: {but: 'Joue une partie parfaite et une autre avec une erreur', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                const {garde: g} = p, total = p.liste('questions').length, {bulle} = p.sprite('Hibou'), points = Number(p.variable('points'));
+                m.dits = m.dits || new Set();
+                if (Number(p.variable('numéro')) > total && bulle) m.dits.add(String(bulle).replace(/\d+/g, ''));
+                if (!p.roule && m.dits.size) g[points === total ? 'parfait' : 'erreur'] = [...m.dits].join('|');
+                if (!g.parfait || !g.erreur) return g.parfait ? 'Partie parfaite, noté ! Rejoue en te trompant une fois.' : g.erreur ? 'Partie avec une erreur, notée ! Rejoue sans te tromper.' : false;
+                return g.parfait !== g.erreur || 'Le hibou a dit la même chose les deux fois.';
+            }},
+            atoi: {
+                indices: [
+                    'Il faut choisir entre deux messages : tu as déjà utilisé le bloc qui fait ça.',
+                    'Une partie est parfaite quand *points* est égal à la *longueur de questions*. Avec un nombre écrit à la main, il faudrait le changer à chaque nouvelle question.',
+                    'Remplace le dernier bloc « dire », après la boucle, par un *si… sinon* avec un « dire » de chaque côté.'
+                ],
+                solution: [{sprite: 'Hibou', scripts: {quiz: [drapeau(), mettre('numéro', 1), mettre('points', 0), repeter(longueur('questions'), question(), correction(), ajouter('numéro', 1)),
+                    sinon(egal(variable('points'), longueur('questions')), [dire('Parfait, aucune erreur !')], [dire(regrouper(variable('points'), ' points. Tu peux faire mieux !'))])]}}]
+            }
         }
     ],
     defis: [
