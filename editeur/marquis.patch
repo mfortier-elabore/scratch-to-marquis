@@ -1,9 +1,9 @@
 diff --git a/src/components/marquis/marquis-boutons.jsx b/src/components/marquis/marquis-boutons.jsx
 new file mode 100644
-index 0000000..b3a37cd
+index 000000000..e75877dff
 --- /dev/null
 +++ b/src/components/marquis/marquis-boutons.jsx
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,340 @@
 +// Marquis : joue le projet en pygame, ou l'exporte pour le RetroPie.
 +import React from 'react';
 +import PropTypes from 'prop-types';
@@ -48,6 +48,7 @@ index 0000000..b3a37cd
 +// quoi : « jouer » ou « pi ». Une page neuve, donc un Python neuf, chaque fois.
 +const ouvrir = async (vm, titre, quoi) => {
 +    vm.stopAll();
++    if (quoi === 'jouer') dispatchEvent(new Event('marquis-jouer')); // une leçon peut l'attendre
 +    const nom = nomDuFichier(titre);
 +    const projet = new Uint8Array(await vm.saveProjectSb3('arraybuffer'));
 +
@@ -187,11 +188,14 @@ index 0000000..b3a37cd
 +        this.jouer = () => ouvrir(this.props.vm, this.props.titre, 'jouer');
 +        this.exporter = () => ouvrir(this.props.vm, this.props.titre, 'pi');
 +        this.enLigne = () => this.ouvrirEnLigne();
++        this.tutoriels = () => this.ouvrirTutoriels();
 +        this.python = () => passerEnPython(this.props.vm, this.props.titre);
 +    }
 +    componentDidMount () {
 +        // La page d'accueil mène ici avec ?enligne.
-+        this.demande = new URLSearchParams(location.search).has('enligne');
++        const adresse = new URLSearchParams(location.search);
++        this.demande = adresse.has('enligne');
++        this.lecon = adresse.get('tutoriels'); // vide : la liste des leçons
 +        this.ouvrirSiDemande();
 +        this.props.vm.runtime.on('PROJECT_LOADED', this.oublierLien);
 +        // Le moteur de Scratch ne sait pas rouler du Python : dès qu'il y en a,
@@ -208,7 +212,13 @@ index 0000000..b3a37cd
 +        this.props.vm.greenFlag = this.drapeau;
 +    }
 +    ouvrirSiDemande () {
-+        if (!this.demande || !this.props.pret) return;
++        if (!this.props.pret) return;
++        if (this.lecon !== null) {
++            const lecon = this.lecon;
++            this.lecon = null;
++            this.ouvrirTutoriels(lecon);
++        }
++        if (!this.demande) return;
 +        this.demande = false;
 +        this.ouvrirEnLigne();
 +    }
@@ -231,27 +241,55 @@ index 0000000..b3a37cd
 +                this.lien = lien;
 +                this.props.surEnregistre(nom);
 +            },
-+            peutOuvrir: () => this.props.pret && (!this.props.change ||
-+                confirm('Le projet ouvert a des changements pas enregistrés. L\'abandonner ?')),
++            peutOuvrir: () => this.peutOuvrir(),
 +            surOuvert: async (octets, nom, lien) => {
-+                this.props.surChargement(this.props.etat);
-+                let reussi = false;
-+                try {
-+                    vm.quit();
-+                    await vm.loadProject(octets);
-+                    reussi = true;
-+                } finally {
-+                    this.props.surCharge(this.props.etat, reussi);
-+                }
++                await this.charger(octets, nom);
 +                this.lien = lien;
-+                this.props.surEnregistre(nom);
-+                setTimeout(() => vm.renderer.draw());
 +            }
 +        });
++    }
++    peutOuvrir () {
++        return this.props.pret && (!this.props.change ||
++            // eslint-disable-next-line no-alert
++            confirm('Le projet ouvert a des changements pas enregistrés. L\'abandonner ?'));
++    }
++    async charger (octets, nom) {
++        const vm = this.props.vm;
++        this.props.surChargement(this.props.etat);
++        let reussi = false;
++        try {
++            vm.quit();
++            await vm.loadProject(octets);
++            reussi = true;
++        } finally {
++            this.props.surCharge(this.props.etat, reussi);
++        }
++        this.props.surEnregistre(nom);
++        setTimeout(() => vm.renderer.draw());
++    }
++    // Les leçons sont dans web/tutoriels, hors de l'éditeur : en ajouter une ne
++    // demande pas de le reconstruire.
++    async ouvrirTutoriels (lecon) {
++        const adresse = new URL('../web/tutoriels/panneau.mjs', location.href).href;
++        const m = await import(/* webpackIgnore: true */ adresse).catch(() => null);
++        if (!m) {
++            // eslint-disable-next-line no-alert
++            alert('Les tutoriels n\'ont pas pu charger. Vérifie Internet, puis recharge la page.');
++            return;
++        }
++        await m.ouvrir({
++            vm: this.props.vm,
++            peutCharger: () => this.peutOuvrir(),
++            charger: (octets, nom) => this.charger(octets, nom)
++        }, lecon);
 +    }
 +    render () {
 +        return (
 +            <div style={{display: 'flex', gap: '8px'}}>
++                <Button
++                    className={styles.feedbackButton}
++                    onClick={this.tutoriels}
++                >{'Tutoriels'}</Button>
 +                <Button
 +                    className={styles.feedbackButton}
 +                    onClick={this.enLigne}
@@ -307,7 +345,7 @@ index 0000000..b3a37cd
 +    })
 +)(MarquisBoutons);
 diff --git a/src/components/menu-bar/menu-bar.css b/src/components/menu-bar/menu-bar.css
-index 444e77c..fcefe62 100644
+index 444e77c00..fcefe62a2 100644
 --- a/src/components/menu-bar/menu-bar.css
 +++ b/src/components/menu-bar/menu-bar.css
 @@ -107,7 +107,7 @@
@@ -320,7 +358,7 @@ index 444e77c..fcefe62 100644
  }
  
 diff --git a/src/components/menu-bar/menu-bar.jsx b/src/components/menu-bar/menu-bar.jsx
-index 46652e1..713aba5 100644
+index 46652e1ea..713aba54d 100644
 --- a/src/components/menu-bar/menu-bar.jsx
 +++ b/src/components/menu-bar/menu-bar.jsx
 @@ -32,6 +32,7 @@ import ChangeUsername from '../../containers/tw-change-username.jsx';
@@ -386,7 +424,7 @@ index 46652e1..713aba5 100644
                  </div>
  
 diff --git a/src/containers/blocks.jsx b/src/containers/blocks.jsx
-index 51f7f29..cf53988 100644
+index 51f7f2918..cf539882a 100644
 --- a/src/containers/blocks.jsx
 +++ b/src/containers/blocks.jsx
 @@ -6,6 +6,7 @@ import PropTypes from 'prop-types';
@@ -406,7 +444,7 @@ index 51f7f29..cf53988 100644
          window.ScratchBlocks = this.ScratchBlocks;
          AddonHooks.blockly = this.ScratchBlocks;
 diff --git a/src/containers/tw-security-manager.jsx b/src/containers/tw-security-manager.jsx
-index 93efeb8..9bc12f6 100644
+index 93efeb8c1..9bc12f626 100644
 --- a/src/containers/tw-security-manager.jsx
 +++ b/src/containers/tw-security-manager.jsx
 @@ -2,6 +2,7 @@ import React from 'react';
@@ -427,7 +465,7 @@ index 93efeb8..9bc12f6 100644
      url.startsWith('http://localhost:8000/') ||
  
 diff --git a/src/lib/brand.js b/src/lib/brand.js
-index 5e0b017..f00da70 100644
+index 5e0b0176f..f00da7057 100644
 --- a/src/lib/brand.js
 +++ b/src/lib/brand.js
 @@ -1,4 +1,4 @@
@@ -438,7 +476,7 @@ index 5e0b017..f00da70 100644
  };
 diff --git a/src/lib/marquis-python.js b/src/lib/marquis-python.js
 new file mode 100644
-index 0000000..9822dc8
+index 000000000..9822dc820
 --- /dev/null
 +++ b/src/lib/marquis-python.js
 @@ -0,0 +1,127 @@
@@ -571,7 +609,7 @@ index 0000000..9822dc8
 +export {installerPython, utilisePython};
 diff --git a/src/lib/marquis.js b/src/lib/marquis.js
 new file mode 100644
-index 0000000..0199df0
+index 000000000..0199df056
 --- /dev/null
 +++ b/src/lib/marquis.js
 @@ -0,0 +1,4 @@
@@ -580,7 +618,7 @@ index 0000000..0199df0
 +
 +export {EXTENSION_MARQUIS};
 diff --git a/src/lib/vm-manager-hoc.jsx b/src/lib/vm-manager-hoc.jsx
-index 637ba8b..1749bae 100644
+index 637ba8b45..1749bae1e 100644
 --- a/src/lib/vm-manager-hoc.jsx
 +++ b/src/lib/vm-manager-hoc.jsx
 @@ -14,6 +14,7 @@ import {
@@ -607,7 +645,7 @@ index 637ba8b..1749bae 100644
                      this.props.onLoadedProject(this.props.loadingState, this.props.canSave);
                      // Wrap in a setTimeout because skin loading in
 diff --git a/src/playground/render-interface.jsx b/src/playground/render-interface.jsx
-index c6461d0..6901fbd 100644
+index c6461d015..6901fbdd6 100644
 --- a/src/playground/render-interface.jsx
 +++ b/src/playground/render-interface.jsx
 @@ -157,27 +157,20 @@ const Footer = () => (
@@ -642,7 +680,7 @@ index c6461d0..6901fbd 100644
          </div>
 diff --git a/static/embedtest.html b/static/embedtest.html
 deleted file mode 100644
-index 546a453..0000000
+index 546a453f9..000000000
 --- a/static/embedtest.html
 +++ /dev/null
 @@ -1,15 +0,0 @@
@@ -663,7 +701,7 @@ index 546a453..0000000
 -</html>
 diff --git a/static/embedtestbad.html b/static/embedtestbad.html
 deleted file mode 100644
-index abc2ad8..0000000
+index abc2ad89a..000000000
 --- a/static/embedtestbad.html
 +++ /dev/null
 @@ -1,9 +0,0 @@
@@ -678,7 +716,7 @@ index abc2ad8..0000000
 -</html>
 diff --git a/static/privacy.html b/static/privacy.html
 deleted file mode 100644
-index a9d7e3f..0000000
+index a9d7e3f85..000000000
 --- a/static/privacy.html
 +++ /dev/null
 @@ -1,121 +0,0 @@
@@ -804,7 +842,7 @@ index a9d7e3f..0000000
 -    </body>
 -</html>
 diff --git a/webpack.config.js b/webpack.config.js
-index a504725..2223adf 100644
+index a50472546..2223adf52 100644
 --- a/webpack.config.js
 +++ b/webpack.config.js
 @@ -238,7 +238,7 @@ module.exports = [
