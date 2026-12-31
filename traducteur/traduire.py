@@ -157,6 +157,9 @@ def conseils(arbre, prend_du_temps=lambda nom: None):
             yield n.lineno, "cette boucle ne finit jamais, mets un « yield » dedans pour passer à l'image suivante"
         if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "attendre":
             yield n.lineno, "écris « yield attendre(…) »"
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "animer"
+                and getattr(n.func.value, "attr", "") == "objet3d" and id(n) not in attendus):
+            yield n.lineno, "objet3d.animer prend du temps, écris « yield from self.objet3d.animer(…) »"
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                 and isinstance(n.func.value, ast.Name) and n.func.value.id in ("self", "jeu")):
             continue
@@ -377,6 +380,12 @@ class Projet:
             os.makedirs(os.path.join(dossier, sous), exist_ok=True)
         for c in self.cibles:
             c.exporter_medias(dossier)
+        # Les modèles 3D importés (extension/marquis.js), que les blocs nomment sans « .glb ».
+        modeles = self.json.get("extensionStorage", {}).get("marquis", {}).get("modeles", {})
+        for n, contenu in modeles.items() if SCENE3D.search(code) else ():
+            os.makedirs(os.path.join(dossier, "modeles"), exist_ok=True)
+            with open(os.path.join(dossier, "modeles", re.sub(r'[\\/:*?"<>|]', "_", n) + ".glb"), "wb") as f:
+                f.write(base64.b64decode(contenu))
         shutil.copyfile(MOTEUR, os.path.join(dossier, "marquis.py"))
         musique = os.path.join(os.path.dirname(MOTEUR), "musique.zip")
         if MUSIQUE.search(code) and os.path.exists(musique):  # une page web l'ajoute elle-même
@@ -406,6 +415,7 @@ def ajouter_menu(sortie):
 
 
 MUSIQUE = re.compile(r"\b(note|tambour|jouer_avec)\(")  # aussi dans web/jeu.html et outils/editeur-python/src/projets.js
+SCENE3D = re.compile(r"\b(scene3d|objet3d)\b")  # la vraie 3D, comme dans web/jeu.html
 
 LANCEUR = """#!/bin/bash
 # Lanceur RetroPie. En cas de problème : {nom}/journal.txt
@@ -442,6 +452,8 @@ VALEURS = {
     "marquis_noteDuPiano": ("jeu.piano.note", "nombre"), "marquis_forceDuPiano": ("jeu.piano.force", "nombre"),
     "marquis_pianoEnfonce": ("jeu.piano.enfoncee({N})", "booleen"), "marquis_pianoBranche": ("jeu.piano.branche", "booleen"),
     "marquis_3dDistance": ("jeu.vue3d.distance_du_mur(self)", "nombre"),
+    "marquis_3dTouche": ("self.objet3d.touche({SPRITE!c})", "booleen"), "marquis_3dAuSol": ("self.objet3d.au_sol()", "booleen"),
+    "marquis_3dDuree": ("jeu.scene3d.duree_image", "nombre"), "marquis_3dDistanceVers": ("self.objet3d.distance({SPRITE!c})", "nombre"),
     "marquis_auSol": ("jeu.decor.au_sol(self)", "booleen"), "marquis_estTombe": ("jeu.decor.est_tombe(self)", "booleen"),
     "marquis_tuileA": ("jeu.decor.tuile_a({X}, {Y})", "texte"),
     "marquis_cameraX": ("jeu.camera.x", "nombre"), "marquis_cameraY": ("jeu.camera.y", "nombre"),
@@ -466,6 +478,42 @@ ACTIONS = {
     "music_setInstrument": "self.instrument = {INSTRUMENT!m}", "music_setTempo": "jeu.tempo = {TEMPO}",
     "marquis_pianoJoue": "jeu.piano.jouer_avec(self)",
     "marquis_3dVoir": "jeu.vue3d.voir(self)", "marquis_3dArreter": "jeu.vue3d.arreter()",
+    "marquis_3dFond": "jeu.scene3d.fond({COULEUR!v})",
+    "marquis_3dBrouillard": "jeu.scene3d.brouillard({COULEUR!v}, {D}, {F})",
+    "marquis_3dAmbiante": "jeu.scene3d.lumiere_ambiante({COULEUR!v}, {I})",
+    "marquis_3dSoleil": "jeu.scene3d.lumiere_directionnelle({COULEUR!v}, {I}, {X}, {Y}, {Z})",
+    "marquis_3dLampe": "self.objet3d.lumiere({COULEUR!v}, {I}, {P})",
+    "marquis_3dGravite": "jeu.scene3d.gravite = {G}",
+    "marquis_3dCamera": "jeu.scene3d.placer_camera({X}, {Y}, {Z}, vers=({VX}, {VY}, {VZ}))",
+    "marquis_3dChamp": "jeu.scene3d.champ_de_vision = {D}",
+    "marquis_3dSuivre": "jeu.scene3d.suivre(self, {D}, {H}, {MODE!c})",
+    "marquis_3dGeometrie": "self.objet3d.geometrie({FORME!c}, {L}, {H}, {P})",
+    "marquis_3dModele": "self.objet3d.modele({NOM!c})",
+    "marquis_3dPosition": "self.objet3d.position = {X}, {Y}, {Z}",
+    "marquis_3dDeplacer": "self.objet3d.deplacer({X}, {Y}, {Z}, {REPERE!c})",
+    "marquis_3dRotation": "self.objet3d.rotation = {X}, {Y}, {Z}",
+    "marquis_3dTourner": "self.objet3d.tourner({AXE!c}, {D}, {REPERE!c})",
+    "marquis_3dEchelle": "self.objet3d.echelle = {X}, {Y}, {Z}",
+    "marquis_3dRegarder": "self.objet3d.regarder({SPRITE!c}, {COMMENT!c})",
+    "marquis_3dCommeLui": "self.objet3d.se_placer_comme({SPRITE!c})",
+    "marquis_3dAttacher": "self.objet3d.attacher({SPRITE!c})",
+    "marquis_3dDetacher": "self.objet3d.detacher()",
+    "marquis_3dCouleur": "self.objet3d.couleur({COULEUR!v})",
+    "marquis_3dMateriau": "self.objet3d.materiau(rugosite={R}, metal={M}, opacite={O})",
+    "marquis_3dEmission": "self.objet3d.emission({COULEUR!v}, {I})",
+    "marquis_3dShader": "self.objet3d.shader({NOM!c})",
+    "marquis_3dShaderFragments": "self.objet3d.shader({CODE!s})",
+    "marquis_3dShaderSommets": "self.objet3d.shader_sommets({CODE!s})",
+    "marquis_3dCorps": "self.objet3d.corps_rigide({GENRE!c}, masse={M}, rotation={ROTATION!c})",
+    "marquis_3dCollisionneur": "self.objet3d.collisionneur({FORME!c})",
+    "marquis_3dSurface": "self.objet3d.surface(rebond={R}, friction={F})",
+    "marquis_3dVitesse": "self.objet3d.vitesse = {X}, {Y}, {Z}",
+    "marquis_3dAvancer": "self.objet3d.avancer({V})",
+    "marquis_3dSauter": "self.objet3d.sauter({V})",
+    "marquis_3dImpulsion": "self.objet3d.impulsion({X}, {Y}, {Z}, {REPERE!c})",
+    "marquis_3dForce": "self.objet3d.force({X}, {Y}, {Z}, {REPERE!c})",
+    "marquis_3dExploser": "self.objet3d.exploser({F}, {R})",
+    "marquis_3dAnimation": "self.objet3d.animation({NOM!t}, {COMMENT!c}, {F})",
     "marquis_sauter": "jeu.decor.sauter(self, {V})", "marquis_tomber": "jeu.decor.tomber(self, {G})",
     "marquis_enleverDecor": "jeu.decor.enlever()",
     "marquis_monde": "jeu.camera.monde({L}, {H})", "marquis_placerCamera": "jeu.camera.placer({X}, {Y})",
@@ -660,6 +708,12 @@ class Cible:
             if genre in ("c", "n"):  # le choix d'un menu : un texte ou un nombre
                 v = b["fields"][nom][0]
                 return litteral_texte(v) if genre == "c" else str(int(v))
+            if genre == "s":  # du code GLSL, sur plusieurs lignes
+                v = self.entree(b, nom, "")
+                t = v.valeur if v.type == "texte" else None
+                if t and "\n" in t and "\\" not in t and '"""' not in t:
+                    return '"""\n%s\n"""' % t.strip("\n")
+                return v.texte
             if genre == "m":  # un numéro choisi dans un menu, ou calculé
                 m = self.menu(b, nom)
                 return self.num(b, nom, 0) if m is None else str(propre(marquis.nombre(m)))
@@ -717,6 +771,11 @@ class Cible:
             return Code("%s + %s" % (self.txt(b, "STRING1"), self.txt(b, "STRING2")), "texte", SOMME)
         if op == "operator_mathop" and b["fields"]["OPERATOR"][0] in MATHS:
             return Code(MATHS[b["fields"]["OPERATOR"][0]] % self.num(b, "NUM", 0), "nombre")
+        if op == "marquis_3dValeur":
+            quoi, _, axe = b["fields"]["QUOI"][0].partition(" ")
+            if len(axe) == 1:
+                return Code("self.objet3d.%s" % axe if quoi == "position" else "self.objet3d.%s[%d]" % (quoi, "xyz".index(axe)), "nombre")
+            return Code("self.objet3d." + {"vitesse": "rapidite", "force": "choc"}.get(quoi, "obstacle_devant()"), "nombre")
         if op == "looks_costumenumbername":
             return Code("self.costume", "nombre") if b["fields"]["NUMBER_NAME"][0] == "number" \
                 else Code("self.nom_costume", "texte")
@@ -950,6 +1009,10 @@ class Cible:
                 self.probleme("%s « %s » n'existe pas encore. Double-clique sur le bloc pour le dessiner" % (bloc, nom))
                 return []
             return ["%s(%s, %s)" % ("jeu.vue3d.murs" if op == "marquis_3dMurs" else "jeu.decor.poser", self.projet.variables[cle], self.num(b, "TAILLE", 0))]
+        if op == "marquis_3dAnimer":
+            quoi = b["fields"]["QUOI"][0].replace("é", "e")
+            return self.attente("yield from self.objet3d.animer(%s, %s, %s)" % (
+                litteral_texte(quoi), ", ".join(self.num(b, n, 0) for n in "XYZS"), litteral_texte(b["fields"]["COURBE"][0])))
         if op == "marquis_allerDecor":
             cote = b["fields"]["COTE"][0].split()[-1]
             return ["jeu.decor.aller(self, %s, %s)" % (self.num(b, "PAS", 0), litteral_texte(cote))]

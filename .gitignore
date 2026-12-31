@@ -7,3 +7,4 @@ a-copier-sur-le-pi/
 # Jeux et configurations du Pi : images et musiques de tiers, à ne pas publier.
 ref/
 !outils/editeur-python/package.json
+!outils/scene3d/package.json

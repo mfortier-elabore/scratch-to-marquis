@@ -101,6 +101,28 @@ Le jeu reste à plat, comme une carte vue d'en haut, et un sprite prête ses yeu
 - Les autres sprites se voient de face, debout sur le sol, à leur x et leur y. Ceux attachés à l'écran (score, vies) restent en place.
 - La vue 3D existe seulement en pygame : dès qu'un projet s'en sert, le drapeau vert de l'éditeur le joue en pygame. Exemple : `exemples/labyrinthe/labyrinthe.sb3`.
 
+## La vraie 3D, pour l'ordinateur
+
+Les blocs **Vraie 3D** font des jeux avec une carte graphique, de la physique et des shaders. Ils se jouent dans le navigateur d'un ordinateur, pas sur le RetroPie. Le jeu reste un projet Marquis : un sprite devient un objet de la scène, et ses scripts, clones, messages, variables et sons marchent comme avant. Les sprites sans objet 3D et les variables restent à plat, devant. Les blocs portent les noms du métier, qu'on retrouve dans Unity, Unreal, Godot ou Blender :
+
+| Notion | Blocs | Python produit |
+| --- | --- | --- |
+| Scène | fond, brouillard, lumières ambiante, directionnelle et ponctuelle, gravité | `jeu.scene3d.lumiere_directionnelle("#ffffff", 2.5, 18, 40, 22)` |
+| Caméra | placer et viser, champ de vision, suivre un sprite | `jeu.scene3d.suivre(self, 10, 5, "derrière")` |
+| Maillage | géométrie, modèle `.glb` | `self.objet3d.geometrie("cube", 1, 1, 1)` |
+| Transformation | position, rotation, échelle, repère local ou monde, parent et enfant | `self.objet3d.deplacer(0, 0, -0.1, "local")` |
+| Matériau | couleur, rugosité, métal, opacité, émission | `self.objet3d.materiau(rugosite=0.2, metal=1, opacite=1)` |
+| Shaders | de fragments, de sommets, ou tout faits | `self.objet3d.shader("couleur = vec3(uv, 0.5);")` |
+| Physique | corps rigide, collisionneur, surface, vitesse, impulsion, force, contact | `self.objet3d.impulsion(0, 2, -5, "local")` |
+| Animation | images clés avec une courbe, animations d'un modèle | `yield from self.objet3d.animer("rotation", 0, 90, 0, 0.5, "douce")` |
+
+- Les distances sont en mètres, les angles en degrés, les masses en kilogrammes. x va vers la droite, y vers le haut et z vers toi. L'avant d'un objet est du côté des z négatifs.
+- **Modèles** : le bouton **Importer un modèle 3D (.glb)** accepte ce qu'exportent [Blender](https://www.blender.org) (Fichier, Exporter, glTF 2.0, format « glTF Binary ») et [Blockbench](https://www.blockbench.net). Ne pas cocher la compression. Le modèle voyage dans le `.sb3`.
+- **Shaders** : un shader de fragments change `couleur`, `lumiere` et `opacite`; un shader de sommets change `position`. Ils lisent `temps`, `uv`, `position`, `monde`, `normale`, `bord` (1 sur le contour) et `choc` (1 après un coup). `bruit`, `nuage`, `hasard` et `arc_en_ciel` sont fournis. Une erreur donne sa ligne, en français.
+- Une position ou une vitesse mise à chaque image avance d'une image à la fois : pour poser beaucoup d'objets d'un coup, utiliser un bloc personnalisé « sans rafraîchir l'écran ».
+
+Exemple : `exemples/ile/ile.sb3`. Le dessin vient de [three.js](https://threejs.org) (MIT) et la physique de [Rapier](https://rapier.rs) (Apache-2.0).
+
 ## Musique et piano
 
 Les blocs **Musique** de Scratch (extensions, en bas à gauche) marchent en pygame et sur le RetroPie, avec les mêmes 21 instruments et 18 tambours : `yield from self.note(60, 0.5)`, `yield from self.tambour(1, 0.25)`, `self.instrument = 12`, `jeu.tempo = 120`.
@@ -188,7 +210,7 @@ Après une partie, le dossier du jeu contient `mesure.txt` (versions, manettes, 
 - `tester.py` prépare `.venv`, traduit et joue. `tester.bat` le lance sous Windows.
 - `traducteur/traduire.py` lit le `.sb3` et écrit le Python.
 - `moteur/marquis.py` est copié avec chaque jeu. Il dépend seulement de pygame, pas de numpy.
-- `web/` : la page du site. Un jeu roule dans un cadre isolé (`web/jeu.html`, attribut `sandbox`) : son code ne peut pas lire ce que le navigateur garde pour le site. `web/enligne` : la base des projets en ligne. `analyse.py` aide à écrire du Python; la fenêtre de code vient de `outils/editeur-python` (`npm install`, puis `npm run build`).
+- `web/` : la page du site. Un jeu roule dans un cadre isolé (`web/jeu.html`, attribut `sandbox`) : son code ne peut pas lire ce que le navigateur garde pour le site. `web/enligne` : la base des projets en ligne. `analyse.py` aide à écrire du Python; la fenêtre de code vient de `outils/editeur-python` (`npm install`, puis `npm run build`). `web/scene3d` : la vraie 3D, construite de la même façon depuis `outils/scene3d`.
 - `exemples/*/fabriquer_*.py` recrée les projets d'exemple, avec le petit langage de blocs de `exemples/blocs.py`.
 
 ## Tests

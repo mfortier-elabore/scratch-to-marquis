@@ -65,6 +65,9 @@ export const telecharger = (octets, nom, type = 'application/zip') => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 };
 
+// La vraie 3D ne se joue que dans le navigateur (la même règle que web/jeu.html).
+export const en3D = fichiers => Object.entries(fichiers).some(([chemin, f]) => /\.py$/.test(chemin) && /\b(scene3d|objet3d)\b/.test(typeof f === 'string' ? f : new TextDecoder().decode(f)));
+
 // Traduit un .sb3 en projet Python. Le .sb3 n'est pas changé.
 export const convertir = (nomFichier, octets) => new Promise((oui, non) => {
   const cadre = document.createElement('iframe');
@@ -74,7 +77,7 @@ export const convertir = (nomFichier, octets) => new Promise((oui, non) => {
   const recevoir = e => {
     if (e.source !== cadre.contentWindow) return;
     const {quoi, valeur} = e.data;
-    if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: nomFichier, projet: octets, exporter: true}, '*');
+    if (quoi === 'charge') cadre.contentWindow.postMessage({quoi: 'jouer', nom: nomFichier, projet: octets, exporter: true, versPython: true}, '*');
     if (quoi === 'erreur') finir(() => non(new Error(valeur)));
     if (quoi === 'zip') finir(() => oui({...lireZip(valeur), origine: octets}));
   };

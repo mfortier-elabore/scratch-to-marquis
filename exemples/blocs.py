@@ -83,7 +83,7 @@ class Menu(B):
 BOOLEENS = {"marquis_pythonTest", "operator_gt", "operator_lt", "operator_equals", "operator_and", "operator_or",
             "operator_not", "sensing_touchingobject", "sensing_keypressed",
             "Gamepad_buttonDown", "data_listcontainsitem", "sensing_touchingcolor",
-            "sensing_coloristouchingcolor", "sensing_mousedown", "operator_contains", "marquis_appuie"}
+            "sensing_coloristouchingcolor", "sensing_mousedown", "marquis_3dTouche", "marquis_3dAuSol", "operator_contains", "marquis_appuie"}
 
 
 class Cible:
@@ -202,7 +202,8 @@ class Projet:
         return dict(self._fichier(octets, "wav"), name=nom, rate=taux,
                     sampleCount=(len(octets) - 44) // 2)
 
-    def enregistrer(self, chemin, largeur, hauteur, cadence=60, extensions=("Gamepad",), moniteurs=(), options=SANS_LIMITES):
+    def enregistrer(self, chemin, largeur, hauteur, cadence=60, extensions=("Gamepad",), moniteurs=(), options=SANS_LIMITES, modeles=None):
+        """modeles : {nom: contenu d'un fichier .glb}."""
         reglages = {"framerate": cadence, "runtimeOptions": options or {},
                     "width": largeur, "height": hauteur}
         note = ("Configuration for https://turbowarp.org/\nYou can move, resize, and minimize this comment, "
@@ -235,6 +236,8 @@ class Projet:
             dict(m, x=m["x"] + (480 - largeur) / 2, y=m["y"] + (360 - hauteur) / 2) for m in moniteurs], "extensions": list(extensions),
                   "extensionURLs": urls,
                   "meta": {"semver": "3.0.0", "vm": "0.2.0", "agent": ""}}
+        if modeles:
+            projet["extensionStorage"] = {"marquis": {"modeles": {n: base64.b64encode(o).decode() for n, o in modeles.items()}}}
         with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("project.json", json.dumps(projet, ensure_ascii=False))
             for nom, donnees in self.fichiers.items():
@@ -311,6 +314,62 @@ def murs(nom, taille): return B("marquis_3dMurs", {"LISTE": nom}, TAILLE=taille)
 def voir_en_3d(): return B("marquis_3dVoir")
 def marcher(pas, cote="l'avant"): return B("marquis_3dMarcher", {"COTE": cote}, PAS=pas)
 def distance_du_mur(): return B("marquis_3dDistance")
+
+
+# La vraie 3D. Les noms écrits avec « = » sont des menus.
+def _bloc3d(opcode, *noms):
+    def bloc(*valeurs):
+        assert len(valeurs) == len(noms), (opcode, noms, valeurs)
+        d = dict(zip(noms, valeurs))
+        return B("marquis_3d" + opcode, {n[1:]: v for n, v in d.items() if n[0] == "="}, **{n: v for n, v in d.items() if n[0] != "="})
+    return bloc
+
+
+XYZ = ("X", "Y", "Z")
+fond3d = _bloc3d("Fond", "COULEUR")
+brouillard3d = _bloc3d("Brouillard", "COULEUR", "D", "F")
+ambiante3d = _bloc3d("Ambiante", "COULEUR", "I")
+soleil3d = _bloc3d("Soleil", "COULEUR", "I", *XYZ)
+lampe3d = _bloc3d("Lampe", "COULEUR", "I", "P")
+gravite3d = _bloc3d("Gravite", "G")
+duree3d = _bloc3d("Duree")
+camera3d = _bloc3d("Camera", *XYZ, "VX", "VY", "VZ")
+champ3d = _bloc3d("Champ", "D")
+suivre3d = _bloc3d("Suivre", "=MODE", "D", "H")
+geometrie3d = _bloc3d("Geometrie", "=FORME", "L", "H", "P")
+modele3d = _bloc3d("Modele", "=NOM")
+position3d = _bloc3d("Position", *XYZ)
+deplacer3d = _bloc3d("Deplacer", *XYZ, "=REPERE")
+rotation3d = _bloc3d("Rotation", *XYZ)
+tourner3d = _bloc3d("Tourner", "=AXE", "D", "=REPERE")
+echelle3d = _bloc3d("Echelle", *XYZ)
+regarder3d = _bloc3d("Regarder", "=SPRITE", "=COMMENT")
+comme_lui3d = _bloc3d("CommeLui", "=SPRITE")
+attacher3d = _bloc3d("Attacher", "=SPRITE")
+detacher3d = _bloc3d("Detacher")
+valeur3d = _bloc3d("Valeur", "=QUOI")
+distance3d = _bloc3d("DistanceVers", "=SPRITE")
+couleur3d = _bloc3d("Couleur", "COULEUR")
+materiau3d = _bloc3d("Materiau", "R", "M", "O")
+emission3d = _bloc3d("Emission", "COULEUR", "I")
+shader3d = _bloc3d("Shader", "=NOM")
+fragments3d = _bloc3d("ShaderFragments", "CODE")
+sommets3d = _bloc3d("ShaderSommets", "CODE")
+corps3d = _bloc3d("Corps", "=GENRE", "M", "=ROTATION")
+collisionneur3d = _bloc3d("Collisionneur", "=FORME")
+surface3d = _bloc3d("Surface", "R", "F")
+vitesse3d = _bloc3d("Vitesse", *XYZ)
+avancer3d = _bloc3d("Avancer", "V")
+sauter3d = _bloc3d("Sauter", "V")
+impulsion3d = _bloc3d("Impulsion", *XYZ, "=REPERE")
+force3d = _bloc3d("Force", *XYZ, "=REPERE")
+exploser3d = _bloc3d("Exploser", "F", "R")
+touche3d = _bloc3d("Touche", "=SPRITE")
+au_sol3d = _bloc3d("AuSol")
+animer3d = _bloc3d("Animer", "=QUOI", *XYZ, "S", "=COURBE")
+animation3d = _bloc3d("Animation", "NOM", "=COMMENT", "F")
+
+
 def python(code): return B("marquis_python", CODE=code)
 def valeur_python(code): return B("marquis_pythonValeur", CODE=code)
 def test_python(code): return B("marquis_pythonTest", CODE=code)

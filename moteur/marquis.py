@@ -679,6 +679,7 @@ class Sprite:
         self._image = None       # résultat gardé de _pret()
         self._voulu = None       # où il allait, si le bord vient de le retenir
         self._fixe = False       # à l'écran, sans suivre la caméra
+        self._objet3d = None       # son objet en vraie 3D, s'il en a un
         for nom, v in vars(type(self)).items():
             if isinstance(v, Liste):
                 setattr(self, nom, Liste(v))
@@ -817,8 +818,10 @@ class Sprite:
 
     def _haut_du_corps(self):
         """(gauche, droite, bas) à l'écran de la tranche du haut : la bulle s'y accroche."""
-        g, d, b = self.costumes[self._costume].tranche_du_haut(self._taille, *self._orientation())
         x, y = self.jeu._camera.a_l_ecran(self)
+        if self._objet3d:
+            return x - 10, x + 10, y
+        g, d, b = self.costumes[self._costume].tranche_du_haut(self._taille, *self._orientation())
         return x + g, x + d, y + b
 
     def _cloturer(self, x, y):
@@ -899,6 +902,15 @@ class Sprite:
     def _montrer(self, visible):
         self.jeu.a_redessiner = self.jeu.a_redessiner or visible
         self._visible = visible
+        if self._objet3d:
+            self._objet3d._montrer(visible)
+
+    @property
+    def objet3d(self):
+        """Son objet en vraie 3D : forme, matériau, physique et shaders."""
+        if self._objet3d is None:
+            self._objet3d = Objet3D(self)
+        return self._objet3d
 
     @property
     def costume(self): return self._costume + 1
@@ -1087,6 +1099,7 @@ class Sprite:
                 setattr(clone, nom, type(v)(v))
         clone.est_clone, clone._stylo = True, self._stylo.copier()
         clone._canaux, clone._attendus, clone._bulle = {}, [], None
+        clone._objet3d = self._objet3d and Objet3D(clone, self._objet3d)
         jeu._clones += 1
         jeu.sprites.insert(jeu.sprites.index(self), clone)
         jeu._par_nom[self.nom].append(clone)
@@ -1104,6 +1117,8 @@ class Sprite:
         jeu._clones -= 1
         jeu.sprites.remove(self)
         jeu._par_nom[self.nom].remove(self)
+        if self._objet3d:
+            self._objet3d._retirer()
         self._arreter_scripts()
         self._change()
 
@@ -1548,6 +1563,8 @@ class Camera:
                 self._suivi = None
 
     def a_l_ecran(self, sprite):
+        if sprite._objet3d:
+            return sprite._objet3d._a_l_ecran()
         x, y = arrondir(sprite._x), arrondir(sprite._y)
         return (x, y) if sprite._fixe else (x - self.x, y - self.y)
 
@@ -1987,6 +2004,354 @@ INSTRUMENTS = [
     (0.5, (60, 72)), (0.25, (60,)), (0.5, (60,)), (0.01, (60,)), (0.1, (60,)), (0.25, (60,))]
 
 
+class Scene3D:
+    """La vraie 3D : une scène avec des lumières, une caméra et de la physique.
+
+    Elle a besoin d'une carte graphique et se joue seulement dans la page web :
+    c'est web/scene3d/scene3d.js qui dessine et qui calcule. Un sprite devient un
+    objet de la scène avec `self.objet3d`. x va vers la droite, y vers le haut et
+    z vers toi, en mètres. L'avant d'un objet est du côté des z négatifs. Les
+    sprites sans objet 3D et les variables restent à plat, devant la scène."""
+
+    def __init__(self, jeu):
+        self._jeu, self._pont, self._calque, self._octets = jeu, None, None, None
+        self._gravite, self._champ = -9.81, 60
+
+    def _ouvrir(self):
+        if not self._pont:
+            try:
+                from js import marquis3d
+            except ImportError:
+                raise RuntimeError("La vraie 3D se joue seulement dans la page web, pas sur le RetroPie.") from None
+            self._pont = marquis3d
+            self._calque = pygame.Surface((self._jeu.largeur, self._jeu.hauteur), pygame.SRCALPHA)
+        return self._pont
+
+    # --- le décor et les lumières
+    def fond(self, couleur):
+        """La couleur derrière tout le reste."""
+        self._ouvrir().fond(_hexa(couleur))
+
+    def brouillard(self, couleur, debut=20, fin=60):
+        """Les objets se fondent dans cette couleur, de `debut` à `fin` mètres."""
+        self._ouvrir().brouillard(_hexa(couleur), nombre(debut), nombre(fin))
+
+    def lumiere_ambiante(self, couleur="#ffffff", intensite=0.8):
+        """Une lumière égale partout, sans ombre : elle éclaire les côtés sombres."""
+        self._ouvrir().ambiante(_hexa(couleur), nombre(intensite))
+
+    def lumiere_directionnelle(self, couleur="#ffffff", intensite=2.5, x=18, y=40, z=22):
+        """Comme le soleil : des rayons parallèles qui viennent de ce côté, avec des ombres."""
+        self._ouvrir().soleil(_hexa(couleur), nombre(intensite), nombre(x), nombre(y), nombre(z))
+
+    @property
+    def gravite(self):
+        """L'accélération vers le haut, en m/s² : -9.81 sur la Terre, -1.62 sur la Lune."""
+        return self._gravite
+
+    @gravite.setter
+    def gravite(self, v):
+        self._gravite = nombre(v)
+        self._ouvrir().gravite(0, self._gravite, 0)
+
+    @property
+    def duree_image(self):
+        """Le temps d'une image, en secondes : une vitesse fois cette durée donne
+        la distance à faire pendant l'image."""
+        return 1 / self._jeu.images_par_seconde
+
+    # --- la caméra
+    def placer_camera(self, x, y, z, vers=(0, 0, 0)):
+        """Met la caméra à cet endroit et la tourne vers un autre."""
+        self._ouvrir().placerCamera(*map(nombre, (x, y, z)), *map(nombre, vers))
+
+    def suivre(self, sprite, distance=10, hauteur=5, mode="loin"):
+        """La caméra suit ce sprite. mode : "loin", "derrière" ou "yeux"."""
+        _choix("vue", mode, ("loin", "derrière", "yeux"))
+        self._ouvrir().suivre(sprite.objet3d._id, nombre(distance), nombre(hauteur), mode)
+
+    @property
+    def champ_de_vision(self):
+        """L'angle vu par la caméra, en degrés : petit pour zoomer, grand pour voir large."""
+        return self._champ
+
+    @champ_de_vision.setter
+    def champ_de_vision(self, v):
+        self._champ = nombre(v)
+        self._ouvrir().champ(self._champ)
+
+    # --- à chaque image
+    def _recommencer(self):
+        for s in self._jeu.sprites:
+            s._objet3d = None
+        if self._pont:
+            self._pont.recommencer()
+            self._gravite, self._champ = -9.81, 60
+
+    def _dessiner(self):
+        jeu, calque = self._jeu, self._calque
+        self._pont.image(jeu.images_par_seconde, not jeu._arrete)
+        calque.fill((0, 0, 0, 0))
+        visibles = [s for s in jeu.sprites[1:] if s._visible]
+        for s in visibles:
+            if not s._objet3d:
+                calque.blit(s._pret()[0], s._rect())
+        ecran, jeu.ecran = jeu.ecran, calque
+        try:
+            jeu._dessiner_les_mots(visibles)
+        finally:
+            jeu.ecran = ecran
+        octets = pygame.image.tostring(calque, "RGBA")
+        if octets != self._octets:  # rien à envoyer si rien n'a changé
+            self._octets = octets
+            self._pont.poserCalque(octets, jeu.largeur, jeu.hauteur)
+
+
+def _hexa(couleur):
+    if not isinstance(couleur, (tuple, list)):
+        couleur = _couleur(couleur)
+    return "#%02x%02x%02x" % tuple(min(max(int(c), 0), 255) for c in couleur[:3])
+
+
+def _choix(quoi, valeur, choix):
+    if valeur not in choix:
+        raise ValueError("3D : %s « %s » n'existe pas. Choix : %s" % (quoi, valeur, ", ".join(choix)))
+    return valeur
+
+
+def _verifier(erreur):
+    if erreur:
+        raise ValueError("3D : " + erreur)
+
+
+
+class Objet3D:
+    """L'objet d'un sprite dans la scène 3D, qu'on trouve dans `self.objet3d`."""
+
+    def __init__(self, sprite, modele=None):
+        self._sprite, self._pont = sprite, sprite.jeu._scene3d._ouvrir()
+        self._id = self._pont.copier(modele._id) if modele else self._pont.nouveau(sprite.nom, bool(sprite._visible))
+
+    def _montrer(self, visible): self._pont.montrer(self._id, bool(visible))
+    def _retirer(self): self._pont.retirer(self._id)
+
+    def _a_l_ecran(self):
+        jeu, p = self._sprite.jeu, self._pont.projeter(self._id)
+        return round(p[0] * jeu.largeur / 2), round(p[1] * jeu.hauteur / 2)
+
+    def _lire(self, quoi): return round(self._pont.lire(self._id, quoi), 6)
+    def _lire3(self, quoi): return tuple(self._lire(quoi + axe) for axe in "xyz")
+
+    def _autre(self, nom):
+        """L'objet 3D d'un autre sprite, par son nom."""
+        if isinstance(nom, Sprite):
+            return nom.objet3d
+        autre = self._sprite.jeu.sprite(texte(nom))
+        if autre is None:
+            raise ValueError("3D : le sprite « %s » n'existe pas" % texte(nom))
+        return autre.objet3d
+
+    # --- le maillage
+    def geometrie(self, forme="cube", largeur=1, hauteur=1, profondeur=1):
+        """forme : cube, boule, cylindre, cône, capsule, anneau, plan, ou vide
+        (rien à voir : un point où attacher d'autres objets)."""
+        _choix("géométrie", forme, ("cube", "boule", "cylindre", "cône", "capsule", "anneau", "plan", "vide"))
+        self._pont.geometrie(self._id, forme, nombre(largeur), nombre(hauteur), nombre(profondeur))
+
+    def modele(self, nom):
+        """Prend la forme d'un modèle .glb importé dans le projet."""
+        _verifier(self._pont.modele(self._id, texte(nom)))
+
+    # --- les transformations
+    @property
+    def position(self):
+        """(x, y, z) en mètres, dans le repère du parent s'il est attaché."""
+        return self._lire3("p")
+
+    @position.setter
+    def position(self, v): self._pont.position(self._id, *map(nombre, v))
+
+    x = property(lambda self: self._lire("px"), lambda self, v: self.aller_a(v, self.y, self.z), doc="De gauche à droite.")
+    y = property(lambda self: self._lire("py"), lambda self, v: self.aller_a(self.x, v, self.z), doc="La hauteur.")
+    z = property(lambda self: self._lire("pz"), lambda self, v: self.aller_a(self.x, self.y, v), doc="Plus c'est grand, plus c'est proche de toi.")
+
+    def aller_a(self, x, y, z): self.position = x, y, z
+
+    def deplacer(self, x, y, z, repere="local"):
+        """Ajoute à sa position. repere : "local" suit son orientation (son avant
+        est -z), "monde" suit les axes de la scène."""
+        _choix("repère", repere, ("local", "monde"))
+        self._pont.deplacer(self._id, nombre(x), nombre(y), nombre(z), repere == "local")
+
+    @property
+    def rotation(self):
+        """(x, y, z) en degrés autour de chaque axe : x penche, y tourne, z roule."""
+        return self._lire3("r")
+
+    @rotation.setter
+    def rotation(self, v): self._pont.rotation(self._id, *map(nombre, v))
+
+    def tourner(self, axe="y", degres=5, repere="local"):
+        """Ajoute une rotation autour d'un axe, « x », « y » ou « z »."""
+        _choix("axe", axe, ("x", "y", "z"))
+        _choix("repère", repere, ("local", "monde"))
+        self._pont.tourner(self._id, axe, nombre(degres), repere == "local")
+
+    @property
+    def echelle(self):
+        """(x, y, z) : 1 est la grandeur normale, 2 le double."""
+        return self._lire3("e")
+
+    @echelle.setter
+    def echelle(self, v):
+        v = v if isinstance(v, (tuple, list)) else (v, v, v)
+        self._pont.echelle(self._id, *map(nombre, v))
+
+    def regarder(self, autre, comment="à plat"):
+        """Tourne son avant vers un autre sprite. comment : "à plat" (reste
+        debout) ou "en 3D" (se penche aussi)."""
+        _choix("façon de regarder", comment, ("à plat", "en 3D"))
+        self._pont.regarder(self._id, self._autre(autre)._id, comment == "à plat")
+
+    def se_placer_comme(self, autre):
+        """Prend la position et la rotation d'un autre sprite."""
+        self._pont.placerComme(self._id, self._autre(autre)._id)
+
+    def distance(self, autre):
+        """La distance jusqu'à un autre sprite, en mètres."""
+        return round(self._pont.distance(self._id, self._autre(autre)._id), 6)
+
+    def attacher(self, parent):
+        """Devient l'enfant d'un autre sprite : il bouge et tourne avec lui, et sa
+        position se compte à partir de lui. Il sent les contacts sans pousser."""
+        _verifier(self._pont.attacher(self._id, self._autre(parent)._id))
+
+    def detacher(self):
+        """Redevient libre, à la même place."""
+        self._pont.attacher(self._id, 0)
+
+    # --- le matériau
+    def couleur(self, couleur):
+        """Une couleur comme "#ff8800" ou (255, 136, 0)."""
+        self._pont.couleur(self._id, _hexa(couleur))
+
+    def materiau(self, rugosite=0.6, metal=0, opacite=1):
+        """Trois nombres de 0 à 1. rugosite : 0 est un miroir, 1 est mat.
+        metal : 1 est du métal. opacite : 0 est invisible."""
+        self._pont.materiau(self._id, nombre(rugosite), nombre(metal), nombre(opacite))
+
+    def emission(self, couleur, intensite=1):
+        """La lumière que la surface émet elle-même, même dans le noir."""
+        self._pont.emission(self._id, _hexa(couleur), nombre(intensite))
+
+    def shader(self, code):
+        """Le shader de fragments, qui colore chaque point. Un tout fait (lave,
+        eau, néon, hologramme, arc-en-ciel, dessin animé, pierre, aucun) ou le
+        tien, en GLSL. Il change `couleur`, `lumiere` et `opacite` à partir de
+        `temps`, `uv`, `position`, `monde`, `normale`, `bord` et `choc`."""
+        _verifier(self._pont.shader(self._id, texte(code), False))
+
+    def shader_sommets(self, code):
+        """Le shader de sommets, qui déforme l'objet, en GLSL. Il change
+        `position` à partir de `temps`, `normale`, `uv` et `choc`."""
+        _verifier(self._pont.shader(self._id, texte(code), True))
+
+    def lumiere(self, couleur="#ffffff", intensite=30, portee=10):
+        """Une lumière ponctuelle au centre de l'objet : elle éclaire autour."""
+        self._pont.lampe(self._id, _hexa(couleur), nombre(intensite), nombre(portee))
+
+    # --- la physique
+    def corps_rigide(self, genre="dynamique", masse=1, rotation="libre"):
+        """genre : "dynamique" (la physique le déplace), "cinématique" (ton code le
+        déplace et il pousse les autres), "statique" (il ne bouge pas),
+        "capteur" (il sent les contacts sans bloquer) ou "aucun". masse en kg.
+        rotation : "libre", ou "bloquée" pour qu'il reste debout."""
+        _choix("corps rigide", genre, ("dynamique", "cinématique", "statique", "capteur", "aucun"))
+        _choix("rotation", rotation, ("libre", "bloquée"))
+        self._pont.corps(self._id, genre, nombre(masse), rotation == "bloquée")
+
+    def collisionneur(self, forme="automatique"):
+        """La forme simple qui sert aux contacts : automatique, boîte, boule,
+        capsule, cylindre, cône ou enveloppe (qui épouse les bosses)."""
+        _choix("collisionneur", forme, ("automatique", "boîte", "boule", "capsule", "cylindre", "cône", "enveloppe"))
+        self._pont.collisionneur(self._id, forme)
+
+    def surface(self, rebond=0.2, friction=0.6):
+        """rebond : 0 s'arrête, 1 rebondit sans fin. friction : 0 glisse."""
+        self._pont.surface(self._id, nombre(rebond), nombre(friction))
+
+    @property
+    def vitesse(self):
+        """(x, y, z), en mètres par seconde."""
+        return self._lire3("v")
+
+    @vitesse.setter
+    def vitesse(self, v): self._pont.vitesse(self._id, *map(nombre, v), False)
+
+    @property
+    def rapidite(self):
+        """La vitesse, peu importe la direction."""
+        return math.hypot(*self.vitesse)
+
+    def avancer(self, vitesse=5):
+        """Donne une vitesse vers l'avant, sans changer sa chute. À répéter à chaque image."""
+        self._pont.marcher(self._id, nombre(vitesse), self._sprite.jeu.images_par_seconde)
+
+    def sauter(self, vitesse=6):
+        """Donne une vitesse vers le haut, s'il est posé sur quelque chose."""
+        if self.au_sol():
+            x, _, z = self.vitesse
+            self.vitesse = x, vitesse, z
+
+    def impulsion(self, x, y, z, repere="monde"):
+        """Un coup d'un instant : change la vitesse de impulsion ÷ masse."""
+        _choix("repère", repere, ("local", "monde"))
+        self._pont.impulsion(self._id, nombre(x), nombre(y), nombre(z), repere == "local")
+
+    def force(self, x, y, z, repere="monde"):
+        """Une poussée en newtons, pendant une image. À répéter, comme un moteur."""
+        _choix("repère", repere, ("local", "monde"))
+        self._pont.force(self._id, nombre(x), nombre(y), nombre(z), repere == "local")
+
+    def au_sol(self): return bool(self._pont.auSol(self._id))
+
+    def touche(self, autre):
+        """Est-ce que je touche ce sprite, ou un de ses clones ?"""
+        return bool(self._pont.touche(self._id, texte(autre)))
+
+    @property
+    def choc(self):
+        """La force du coup reçu pendant la dernière image : 0 si rien ne l'a frappé."""
+        c = self._lire("choc")
+        return c if c > 1 else 0
+
+    def obstacle_devant(self):
+        """Lance un rayon vers l'avant : la distance du premier obstacle, 1000 au plus."""
+        return round(self._pont.rayon(self._id), 6)
+
+    def exploser(self, force=12, rayon=4):
+        """Une impulsion qui repousse tout ce qui est dynamique autour, avec un éclair."""
+        self._pont.exploser(self._id, nombre(force), nombre(rayon))
+
+    # --- l'animation
+    def animer(self, quoi, x, y, z, secondes=0.5, courbe="douce"):
+        """Va de l'état actuel à une image clé. quoi : position, rotation ou
+        echelle. courbe : linéaire, douce, accélère, freine, élastique ou rebondit."""
+        _choix("animation de", quoi, ("position", "rotation", "echelle"))
+        _choix("courbe", courbe, ("linéaire", "douce", "accélère", "freine", "élastique", "rebondit"))
+        debut, but = getattr(self, quoi), [nombre(v) for v in (x, y, z)]
+        images = max(1, round(nombre(secondes) * self._sprite.jeu.images_par_seconde))
+        for i in range(1, images + 1):
+            setattr(self, quoi, [self._pont.entre(a, b, i / images, courbe) for a, b in zip(debut, but)])
+            yield
+
+    def animation(self, nom, comment="en boucle", fondu=0.2):
+        """Joue une animation du modèle .glb. comment : "en boucle" ou "une fois".
+        fondu : le temps pour passer de l'ancienne animation à celle-ci."""
+        _choix("façon de jouer", comment, ("en boucle", "une fois"))
+        _verifier(self._pont.animation(self._id, texte(nom), comment == "en boucle", nombre(fondu)))
+
+
 class _Musique:
     """Joue les notes et les tambours de Scratch, rangés dans musique.zip."""
 
@@ -2246,6 +2611,7 @@ class Jeu:
         self.camera = self._camera = Camera(self)
         self.decor = self._tuiles = Decor(self)
         self.vue3d = self._vue3d = Vue3D(self)
+        self.scene3d = self._scene3d = Scene3D(self)
         self._musique, self._tempo = _Musique(self), 60
         self.piano = self._piano = Piano(self)
 
@@ -2388,6 +2754,7 @@ class Jeu:
         self._camera._recommencer()
         self._piano._recommencer()
         self._vue3d.arreter()
+        self._scene3d._recommencer()
         self._tuiles.enlever()
         self._demarrer("drapeau", None)
 
@@ -2569,6 +2936,8 @@ class Jeu:
                     actifs = True
                 i += 1
             self._fils = [f for f in self._fils if not f.fini]
+            if self._scene3d._pont:
+                break  # le monde bouge à chaque image : un tour suffit
         self._camera._avancer()
 
     # --- boucle
@@ -2706,6 +3075,8 @@ class Jeu:
                 self._demarrer("clic", None, glisse[0])
 
     def dessiner(self):
+        if self._scene3d._pont:
+            return self._scene3d._dessiner()
         scene = self.sprites[0]
         if scene._image is None:
             self._decor = None  # l'arrière-plan vient de changer
@@ -2718,6 +3089,10 @@ class Jeu:
             self._tuiles._coller(self.ecran, self._camera.x - self.largeur // 2, -self._camera.y - self.hauteur // 2)
         for sprite in visibles:
             self.ecran.blit(sprite._pret()[0], sprite._rect())
+        self._dessiner_les_mots(visibles)
+
+    def _dessiner_les_mots(self, visibles):
+        """Les bulles, les variables et la question, par-dessus le reste."""
         for sprite in visibles:
             if sprite._bulle:
                 sprite._bulle.dessiner(self, sprite)
