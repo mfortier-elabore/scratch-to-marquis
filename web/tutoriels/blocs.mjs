@@ -86,3 +86,18 @@ export const sauter = v => b('marquis_sauter', {V: v});
 export const estTombe = () => b('marquis_estTombe');
 export const tuile = (tx, ty) => b('marquis_tuileA', {X: tx, Y: ty});
 export const python = code => b('marquis_python', {CODE: code});
+// Vraie 3D : le nom du bloc sans « marquis_3d », et ses valeurs par leur nom
+export const trois = (nom, valeurs) => b(`marquis_3d${nom}`, valeurs);
+const xyz = (X, Y, Z) => ({X, Y, Z});
+export const forme = (FORME, L = 1, H = 1, P = 1) => trois('Geometrie', {FORME, L, H, P});
+export const place = (...p) => trois('Position', xyz(...p));
+export const couleur = c => trois('Couleur', {COULEUR: c});
+export const camera = (X, Y, Z, VX, VY, VZ) => trois('Camera', {X, Y, Z, VX, VY, VZ});
+export const pivoter = (AXE, D, REPERE = 'local') => trois('Tourner', {AXE, D, REPERE});
+export const glisser = (x, y, z, REPERE = 'local') => trois('Deplacer', {...xyz(x, y, z), REPERE});
+export const corps = (GENRE, M = 1, ROTATION = 'libre') => trois('Corps', {GENRE, M, ROTATION});
+export const animer = (QUOI, x, y, z, S, COURBE) => trois('Animer', {QUOI, ...xyz(x, y, z), S, COURBE});
+export const enfantDe = s => trois('Attacher', {SPRITE: s});
+export const touche3d = s => trois('Touche', {SPRITE: s});
+export const fragments = CODE => trois('ShaderFragments', {CODE});
+export const sommets = CODE => trois('ShaderSommets', {CODE});

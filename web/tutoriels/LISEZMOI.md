@@ -3,7 +3,7 @@
 Une leçon n'est que des données. L'éditeur les charge à la demande : pas besoin de le reconstruire.
 
 1. Une ligne dans `parcours.mjs` (un nouveau parcours est un objet de plus dans la même liste).
-2. Un projet de départ, `departs/<id>.sb3`, et une vignette, `images/<id>.svg`. Ceux d'ici viennent de `outils/tutoriels/fabriquer_departs.py`, mais n'importe quel `.sb3` convient.
+2. Un projet de départ, `departs/<id>.sb3`, et une vignette, `images/<id>.svg`. Ceux d'ici viennent de `outils/tutoriels/fabriquer_departs.py`, mais n'importe quel `.sb3` convient. Ceux de la vraie 3D viennent de `departs_3d.py`, et leurs vignettes sont des photos des jeux terminés.
 3. Un fichier `lecons/<id>.mjs` qui exporte `{etapes, defis}`, et au besoin `extensions: ['pen']` pour des extensions absentes du départ.
 
 Une étape a un `titre`, un `texte` (`*mot*` le met en évidence), et au choix `astuce` et `pourquoi`, repliés. Ensuite, selon son genre :
@@ -17,8 +17,8 @@ Une étape a un `titre`, un `texte` (`*mot*` le met en évidence), et au choix `
 
 `p` lit le projet (`lire` dans `editeur.mjs`) : `p.sprite('Chat').x`, `p.variable('points')`, `p.liste('niveau')`, `p.clones('Laser')`, `p.drapeau`, `p.pygame`.
 
-Les blocs s'écrivent avec les fonctions de `blocs.mjs`, ou `bloc('opcode', {ENTREE: valeur})` pour tout autre bloc, y compris ceux d'une extension.
+Les blocs s'écrivent avec les fonctions de `blocs.mjs`, `trois('Fond', {COULEUR: '#000000'})` pour un bloc de vraie 3D, ou `bloc('opcode', {ENTREE: valeur})` pour tout autre bloc, y compris ceux d'une extension.
 
-La vérification (`comparer.mjs`) est indulgente. D'autres blocs peuvent s'intercaler, un nombre peut changer s'il garde son signe, un bloc rond peut remplacer un nombre, et les textes à dire sont libres. Pour un bloc Python, `code` est l'expression régulière que le code doit respecter.
+La vérification (`comparer.mjs`) est indulgente. D'autres blocs peuvent s'intercaler, un nombre peut changer s'il garde son signe, un bloc rond peut remplacer un nombre, les couleurs sont libres, et les textes à dire sont libres. Pour un bloc Python ou un shader, `code` est l'expression régulière que le code doit respecter.
 
-`node tests/test_tutoriels.mjs [leçon…]` suit les leçons du début à la fin.
+`node tests/test_tutoriels.mjs [leçon…]` suit les leçons du début à la fin. `GARDER=dossier` garde les jeux terminés.

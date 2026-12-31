@@ -2,6 +2,7 @@
 // vérifie que l'étape est acceptée, puis traduit le jeu terminé en Python.
 //
 //   node tests/test_tutoriels.mjs [leçon…]     (demande playwright)
+//   GARDER=dossier garde les jeux terminés, en .sb3
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -28,6 +29,9 @@ verifier(ecartScript(pose('-5'), voulu) === null, 'le même script');
 verifier(ecartScript(pose('-8'), voulu) === null, 'un autre nombre, même signe');
 verifier(ecartScript(pose('5'), voulu)?.cause === 'valeur', 'un signe oublié');
 verifier(ecartScript(pose('-5', 'a'), voulu)?.cause === 'valeur', 'une autre touche');
+const teinte = c => ({c: {id: 'c', opcode: 'marquis_3dCouleur', topLevel: true, fields: {}, inputs: {COULEUR: {block: 'o'}}, next: null},
+    o: {id: 'o', opcode: 'colour_picker', shadow: true, fields: {COLOUR: {value: c}}, inputs: {}, next: null}});
+verifier(ecartScript(teinte('#123456'), [b.couleur('#ff0000')]) === null, 'une autre couleur');
 verifier(ecartScript({}, voulu)?.cause === 'absent', 'rien de posé');
 verifier(ecartScript(pose('-5'), [...voulu, b.costumeSuivant()])?.attendu[0] === 'looks_nextcostume', 'le bloc qui manque');
 verifier(nouveaux(voulu, [...voulu, b.costumeSuivant()]).size === 1, 'un seul bloc nouveau');
@@ -42,7 +46,7 @@ const serveur = http.createServer((q, r) => {
     });
 }).listen(0);
 await new Promise(oui => serveur.once('listening', oui));
-const site = `http://localhost:${serveur.address().port}`, dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'tuto-'));
+const site = `http://localhost:${serveur.address().port}`, dossier = process.env.GARDER || fs.mkdtempSync(path.join(os.tmpdir(), 'tuto-'));
 const navigateur = await chromium.launch({executablePath: process.env.CHROME, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']});
 
 const suivre = async id => {
@@ -83,6 +87,6 @@ await Promise.all([1, 2, 3, 4].map(async () => {
 }));
 await navigateur.close();
 serveur.close();
-fs.rmSync(dossier, {recursive: true});
+if (!process.env.GARDER) fs.rmSync(dossier, {recursive: true});
 console.log(echecs ? `${echecs} échec(s)` : 'Tout va bien.');
 process.exitCode = echecs ? 1 : 0;

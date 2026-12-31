@@ -63,7 +63,7 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 
 ## Les tutoriels
 
-Le bouton **Tutoriels** de l'éditeur ouvre treize leçons en deux parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, et « Créateur de jeux », pour aller plus loin vers 11 à 13 ans. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
+Le bouton **Tutoriels** de l'éditeur ouvre vingt-deux leçons en trois parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, « Créateur de jeux », pour aller plus loin vers 11 à 13 ans, et « La vraie 3D » : repères, lumières, hiérarchie, images clés, physique, personnage, shaders et modèles `.glb`. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
 
 Une adresse mène droit à une leçon : `editeur/editor.html?tutoriels=pommes`. Pour en écrire une, voir `web/tutoriels/LISEZMOI.md`.
 
