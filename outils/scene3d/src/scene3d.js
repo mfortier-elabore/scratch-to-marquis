@@ -11,6 +11,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {clone as cloner} from 'three/addons/utils/SkeletonUtils.js';
 import R from '@dimforge/rapier3d-compat';
 import {creerVue} from './comprendre.js';
+import {JET, creerParticules} from './particules.js';
 import {TOUT_FAITS, habiller, verifier} from './shaders.js';
 
 const RAD = Math.PI / 180, PAS = 1 / 60, HAUT = new T.Vector3(0, 1, 0);
@@ -42,7 +43,7 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
   rendu.shadowMap.enabled = true;
   rendu.toneMapping = T.NeutralToneMapping;
   const reflets = new T.PMREMGenerator(rendu), chambre = reflets.fromScene(new RoomEnvironment(), 0.04).texture;
-  const dessus = calque.getContext('2d'), temps = {value: 0}, modeles = new Map();
+  const dessus = calque.getContext('2d'), temps = {value: 0}, modeles = new Map(), particules = creerParticules(temps);
   const camera = new T.PerspectiveCamera(60, 4 / 3, 0.1, 500);
   let scene, monde, file, soleil, ambiance, objets, parCollider, eclats, vue, prochain = 1;
 
@@ -76,6 +77,7 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
     camera.position.set(0, 5, 12);
     camera.lookAt(vue.vers);
     temps.value = 0;
+    particules.entrer(scene);
   };
 
   // ------------------------------------------------- ce qu'on voit : maillages
@@ -335,18 +337,19 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
     if (!l || !h) return;
     rendu.setPixelRatio(Math.min(devicePixelRatio, 2) * finesse);
     rendu.setSize(l, h, false);
+    particules.hauteur(rendu.domElement.height);
     camera.aspect = l / h;
     camera.updateProjectionMatrix();
     aide.ajuster();
   };
-  const aide = creerVue({camera, visee: () => vue.vers, rendreClavier});
+  const aide = creerVue({camera, visee: () => vue.vers, rendreClavier, api: () => api, objets: () => objets, scene: () => scene});
   recommencer();
   const montrer = () => {
     aide.dessiner(scene, monde, objets);
     rendu.render(scene, aide.camera());
   };
 
-  return {
+  const api = {
     ajuster, recommencer,
     // Lit d'avance un modèle .glb ou .gltf : le jeu n'attend pas après lui.
     async charger (nom, octets) {
@@ -389,7 +392,7 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
     // --- les objets
     nouveau (nom, visible) {
       const o = ajouter(nom, {forme: 'cube', l: 1, h: 1, p: 1, modele: '', genre: 'statique', collision: 'automatique', masse: 1, verrou: false,
-        rebond: 0.2, friction: 0.6, couleur: '', rugosite: 0.6, metal: 0, emission: null, opacite: 1, fragments: '', sommets: '', visible});
+        rebond: 0.2, friction: 0.6, couleur: '', rugosite: 0.6, metal: 0, emission: null, opacite: 1, fragments: '', sommets: '', jet: JET, visible});
       montrerForme(o);
       rebatir(o);
       return o.id;
@@ -400,6 +403,7 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
       s.racine.updateWorldMatrix(true, false);
       s.racine.matrixWorld.decompose(o.racine.position, o.racine.quaternion, o.racine.scale);
       montrerForme(o);
+      o.jet = s.jet;
       if (s.lampe) this.lampe(o.id, '#' + s.lampe.color.getHexString(), s.lampe.intensity, s.lampe.distance);
       rebatir(o);
       if (mobile(o) && mobile(s)) { o.corps.setLinvel(s.corps.linvel(), true); o.corps.setAngvel(s.corps.angvel(), true); }
@@ -574,6 +578,19 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
       scene.add(maille);
       eclats.push({maille, age: 0, rayon: r * 0.7});
     },
+    // --- les particules et le son
+    jet (id, x, y, z, ouverture, gravite, additif) { de(id).jet = {sens: [sage(x), sage(y), sage(z)], ouverture: sage(ouverture), gravite: sage(gravite, 1000), additif}; },
+    particules (id, n, couleur, taille, vitesse, duree) {
+      const o = de(id), rvb = [1, 3, 5].map(i => parseInt(couleur.slice(i, i + 2), 16) / 255);
+      particules.lancer(o.racine.getWorldPosition(new T.Vector3()), o.racine.getWorldQuaternion(new T.Quaternion()), sage(n), rvb,
+        Math.max(0, sage(taille, 100)), sage(vitesse, 1000), sage(duree, 60), o.jet);
+    },
+    // Ce qu'entend la caméra : la distance de l'objet, et de quel côté il est, de -1 à 1.
+    ecouter (id) {
+      camera.updateMatrixWorld();
+      const p = camera.worldToLocal(de(id).racine.getWorldPosition(new T.Vector3())), d = p.length();
+      return [d, d < 0.01 ? 0 : p.x / Math.max(d, 1)];
+    },
     // --- l'animation
     entre: (a, b, t, courbe) => a + (b - a) * COURBES[courbe](Math.min(Math.max(t, 0), 1)),
     animation (id, nom, boucle, fondu) {
@@ -614,4 +631,5 @@ export async function creer (canvas, calque, rendreClavier = () => {}) {
       try { dessus.putImageData(new ImageData(new Uint8ClampedArray(vue8.data), l, h), 0, 0); } finally { vue8.release(); }
     }
   };
+  return api;
 }

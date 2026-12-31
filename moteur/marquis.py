@@ -1198,8 +1198,11 @@ class Sprite:
         yield _Tenir(fil.fin_note - maintenant) if fil.fin_note > maintenant else None
 
     def _gauche_droite(self):
-        p = (self._effets_son["gauche-droite"] + 100) / 400 * math.pi
-        v = self._volume / 100 * math.sqrt(2)
+        cote, v = self._effets_son["gauche-droite"], self._volume / 100 * math.sqrt(2)
+        if self._objet3d and self._objet3d._portee:
+            force, ou = self._objet3d._ecouter()
+            cote, v = min(max(cote + 100 * ou, -100), 100), v * force
+        p = (cote + 100) / 400 * math.pi
         return min(1, v * math.cos(p)), min(1, v * math.sin(p))
 
     @property
@@ -2096,6 +2099,9 @@ class Scene3D:
         for s in visibles:
             if not s._objet3d:
                 calque.blit(s._pret()[0], s._rect())
+        for s in jeu.sprites:
+            if s._canaux and s._objet3d and s._objet3d._portee:
+                s._regler_canaux()  # l'objet ou la caméra a bougé
         ecran, jeu.ecran = jeu.ecran, calque
         try:
             jeu._dessiner_les_mots(visibles)
@@ -2131,6 +2137,7 @@ class Objet3D:
     def __init__(self, sprite, modele=None):
         self._sprite, self._pont = sprite, sprite.jeu._scene3d._ouvrir()
         self._id = self._pont.copier(modele._id) if modele else self._pont.nouveau(sprite.nom, bool(sprite._visible))
+        self._portee = modele._portee if modele else 0
 
     def _montrer(self, visible): self._pont.montrer(self._id, bool(visible))
     def _retirer(self): self._pont.retirer(self._id)
@@ -2332,6 +2339,35 @@ class Objet3D:
     def exploser(self, force=12, rayon=4):
         """Une impulsion qui repousse tout ce qui est dynamique autour, avec un éclair."""
         self._pont.exploser(self._id, nombre(force), nombre(rayon))
+
+    # --- les particules et le son
+    def jet(self, x=0, y=1, z=0, ouverture=360, gravite=0, melange="additif"):
+        """Règle les prochaines particules. x, y, z : leur direction, dans le repère
+        de l'objet. ouverture du cône en degrés : 0 est un jet droit, 360 part de
+        tous les côtés. gravite en m/s² : -9.81 tombe, 1 monte. melange : "additif"
+        (feu, étincelles, magie) ou "normal" (fumée, poussière)."""
+        _choix("mélange", melange, ("additif", "normal"))
+        self._pont.jet(self._id, *map(nombre, (x, y, z, ouverture, gravite)), melange == "additif")
+
+    def particules(self, combien=20, couleur="#ffb347", taille=0.3, vitesse=4, duree=1):
+        """Lance des particules d'un coup : taille en mètres, vitesse en m/s, durée
+        en secondes. À chaque image, ça devient un jet continu."""
+        self._pont.particules(self._id, nombre(combien), _hexa(couleur), nombre(taille), nombre(vitesse), nombre(duree))
+
+    @property
+    def portee_du_son(self):
+        """La distance, en mètres, où les sons de ce sprite ne s'entendent plus. Ils
+        baissent avec la distance et viennent de son côté. 0 : comme en 2D."""
+        return self._portee
+
+    @portee_du_son.setter
+    def portee_du_son(self, v):
+        self._portee = max(0, nombre(v))
+        self._sprite._regler_canaux()
+
+    def _ecouter(self):
+        distance, cote = self._pont.ecouter(self._id)
+        return max(0, 1 - distance / self._portee) ** 2, cote
 
     # --- l'animation
     def animer(self, quoi, x, y, z, secondes=0.5, courbe="douce"):

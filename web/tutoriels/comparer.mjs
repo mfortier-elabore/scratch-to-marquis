@@ -7,7 +7,8 @@ export const estPile = v => Array.isArray(v) && !estBloc(v);
 const simple = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const estNombre = v => String(v).trim() !== '' && isFinite(v);
 
-const PLACES = new Set(['motion_gotoxy', 'motion_setx', 'motion_sety', 'motion_pointindirection']);
+const PLACES = new Set(['motion_gotoxy', 'motion_setx', 'motion_sety', 'motion_pointindirection', 'marquis_3dPosition', 'marquis_3dCamera', 'marquis_3dSoleil']);
+const COULEUR = /^#[0-9a-f]{6}$/i;
 const TEXTES_LIBRES = new Set(['looks_say', 'looks_sayforsecs', 'looks_think', 'looks_thinkforsecs', 'sensing_askandwait', 'operator_join']);
 const RETOURNABLES = new Set(['operator_add', 'operator_multiply', 'operator_equals', 'operator_and', 'operator_or']);
 const MIROIR = {operator_lt: 'operator_gt', operator_gt: 'operator_lt'};
@@ -26,7 +27,7 @@ export const lecteur = blocs => {
     };
     // Un bloc, un texte, ou null quand le trou est vide.
     const valeur = (b, nom) => {
-        if (nom === 'NOM') return nomPerso(b);
+        if (nom === 'NOM' && b.opcode.startsWith('procedures')) return nomPerso(b);
         if (b.fields[nom]) return b.fields[nom].value;
         const dedans = b.inputs[nom] && blocs[b.inputs[nom].block];
         if (!dedans) return null;
@@ -46,8 +47,9 @@ const memeTexte = (opcode, nom, voulu, pose) => {
     if (nom === 'CODE') return simple(pose).replace(/\s/g, '') === simple(voulu).replace(/\s/g, '');
     if (typeof voulu === 'number') {
         if (!estNombre(pose)) return false;
-        return PLACES.has(opcode) && opcode !== 'motion_pointindirection' || Math.sign(voulu) === Math.sign(pose);
+        return PLACES.has(opcode) && opcode !== 'motion_pointindirection' && nom !== 'I' || Math.sign(voulu) === Math.sign(pose);
     }
+    if (COULEUR.test(voulu) && COULEUR.test(pose)) return true; // chacun ses goûts
     return simple(voulu) === simple(pose);
 };
 

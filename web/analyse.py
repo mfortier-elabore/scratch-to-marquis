@@ -162,6 +162,11 @@ AIDE = {
         ("yield from self.objet3d.animer(\"${1:rotation}\", ${2:0}, ${3:90}, ${4:0}, ${5:0.5}, \"${6:douce}\")", "va à cette image clé : position, rotation ou echelle; linéaire, douce, accélère, freine, élastique ou rebondit"),
         ("self.objet3d.animation(\"${1:marche}\", \"${2:en boucle}\", ${3:0.2})", "joue une animation du modèle .glb; en boucle ou une fois; fondu en secondes"),
     ],
+    "Vraie 3D : particules et son": [
+        ("self.objet3d.particules(${1:20}, \"${2:#ffb347}\", taille=${3:0.3}, vitesse=${4:4}, duree=${5:1})", "lance des particules; à chaque image, un jet continu"),
+        ("self.objet3d.jet(${1:0}, ${2:1}, ${3:0}, ouverture=${4:40}, gravite=${5:0}, melange=\"${6:additif}\")", "règle les prochaines particules : direction, cône en degrés, gravité; additif (feu) ou normal (fumée)"),
+        ("self.objet3d.portee_du_son = ${1:20}", "ses sons viennent de sa place et s'éteignent à cette distance, en mètres"),
+    ],
     "Clones et sons": [
         ("self.creer_clone()", "crée une copie de ce sprite"),
         ("self.supprimer_ce_clone()", "retire ce clone"),

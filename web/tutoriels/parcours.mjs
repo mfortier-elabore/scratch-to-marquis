@@ -28,5 +28,22 @@ export const parcours = [
             {id: 'course', titre: 'Course à deux', texte: 'Deux joueurs, au clavier ou à la manette, puis sur le RetroPie.', minutes: 25},
             {id: 'python', titre: 'Tes premières lignes de Python', texte: 'Écris du vrai code dans un bloc.', minutes: 20}
         ]
+    },
+    {
+        id: 'scene3d',
+        titre: 'La vraie 3D',
+        pour: 'Pour qui connaît déjà les clones et les variables. Sur un ordinateur, pas sur le RetroPie.',
+        lecons: [
+            {id: '3d-espace', titre: 'L\'espace', texte: 'Trois axes, une caméra, un objet qui tourne. La base de tout le reste.', minutes: 20},
+            {id: '3d-lumiere', titre: 'Lumières et matériaux', texte: 'Pourquoi une boule a l\'air ronde, et ce qui fait briller le métal.', minutes: 20},
+            {id: '3d-hierarchie', titre: 'Un système solaire', texte: 'Des parents, des enfants et des pivots, comme dans un vrai moteur.', minutes: 25},
+            {id: '3d-animation', titre: 'Donner vie à une balle', texte: 'Images clés, courbes et écrasement : les secrets des animateurs.', minutes: 20},
+            {id: '3d-physique', titre: 'Démolition', texte: 'Corps rigides, collisionneurs et impulsions. Fais tomber la tour.', minutes: 30},
+            {id: '3d-personnage', titre: 'Ton personnage', texte: 'Marcher, sauter et ramasser des pièces, avec une caméra qui suit.', minutes: 30},
+            {id: '3d-fragments', titre: 'Ton premier shader', texte: 'Un petit programme qui choisit la couleur de chaque point.', minutes: 30},
+            {id: '3d-sommets', titre: 'Faire des vagues', texte: 'Le shader de sommets déforme la mer, avec un sinus.', minutes: 25},
+            {id: '3d-modele', titre: 'Un modèle animé', texte: 'Fais marcher un robot .glb, puis amène le tien de Blender.', minutes: 25},
+            {id: '3d-particules', titre: 'Feu de camp', texte: 'Des flammes, de la fumée, des étincelles, et un son qui tourne autour de toi.', minutes: 25}
+        ]
     }
 ];
