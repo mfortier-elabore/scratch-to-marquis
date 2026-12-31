@@ -66,3 +66,11 @@
 @media (prefers-reduced-motion: reduce) { .tuto-ici > path { animation: none; stroke: #ffd21f; stroke-width: 6px; } }
 /* Sous la barre de menus, l'éditeur se tasse à droite du panneau. */
 body.tuto-place [class*="gui_body-wrapper"] { margin-left: var(--tuto-large); }
+/* Le jeu en pygame et l'éditeur de code laissent la consigne visible. */
+dialog.tuto-a-cote { margin: auto 12px auto calc(var(--tuto-large) + 12px) !important; width: min(1200px, calc(100vw - var(--tuto-large) - 24px)) !important; }
+.tuto-devine { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--trait); display: grid; gap: 8px; font-size: 15px; line-height: 1.45; }
+.tuto-devine p:empty { display: none; }
+.tuto button[aria-pressed="true"] { background: var(--prune); color: #fff; }
+.tuto-devine button:disabled:not([aria-pressed="true"]) { opacity: .6; cursor: default; }
+.tuto-indices { display: grid; gap: 10px; justify-items: start; font-size: 15px; }
+.tuto-indices .tuto-image { max-width: 100%; }

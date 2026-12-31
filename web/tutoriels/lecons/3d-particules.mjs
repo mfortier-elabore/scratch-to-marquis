@@ -1,4 +1,5 @@
-import {drapeau, toujours, quandTouche, trois, bloc, forme, place, couleur, pivoter, glisser} from '../blocs.mjs';
+import {drapeau, toujours, quandTouche, trois, bloc, forme, place, couleur, pivoter, glisser, hasard} from '../blocs.mjs';
+import {ecrit, objet, parcouru, regarde, rvb, touche} from '../regards.mjs';
 
 const lancer = (N, COULEUR, T, V, S) => trois('Particules', {N, COULEUR, T, V, S});
 const jet = (A, G, MELANGE) => trois('Jet', {X: 0, Y: 1, Z: 0, A, G, MELANGE});
@@ -17,7 +18,7 @@ export default {
         {
             titre: 'Une boule de lumière',
             texte: 'Lance le jeu. Sans réglage, les particules partent de *tous les côtés*.',
-            jouer: {pygame: true, but: 'Regarde les particules', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Regarde les particules', quand: regarde()}
         },
         {
             titre: 'Une vraie flamme',
@@ -42,7 +43,9 @@ export default {
         {
             titre: 'Autour du feu',
             texte: 'Lance le jeu et appuie sur *espace*.',
-            jouer: {pygame: true, but: 'Fais jaillir des étincelles', quand: p => p.pygame}
+            devine: {question: 'Tu appuies 3 fois très vite. Combien d\'étincelles à la fois ?', choix: ['80', '240'], bon: 1,
+                surprise: 'Chaque coup en lance 80 qui vivent 1.5 seconde. Les trois groupes se superposent.'},
+            jouer: {pygame: true, but: 'Fais jaillir des étincelles', quand: p => touche(p, ' ') || 'Le feu brûle. Appuie sur espace.'}
         },
         {
             titre: 'Un son qui vient de quelque part',
@@ -60,11 +63,32 @@ export default {
         {
             titre: 'Ferme les yeux',
             texte: 'Mets des *écouteurs*, lance le jeu et écoute la radio passer derrière toi.',
-            jouer: {pygame: true, but: 'Écoute la radio tourner', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Écoute la radio tourner', quand: (p, m) => parcouru(m, 'radio', objet(p, 'Radio').position) > 4 || 'Écoute de quel côté vient le son…'}
+        },
+        {
+            titre: 'À toi : la neige',
+            texte: 'Fais *neiger* sur ton feu de camp. Les flocons naissent *haut dans le ciel*, à 5 mètres ou plus, et *descendent* doucement. Tu peux partir d\'un émetteur qui existe déjà.',
+            jouer: {pygame: true, but: 'Fais neiger', quand: p => {
+                const de = (nom, s) => p.ecrits(`marquis_3d${nom}`).filter(b => b.sprite === s), blanc = c => { const v = rvb(c); return !v || Math.min(...v) > 190; };
+                const neiges = [...new Set(p.ecrits('marquis_3dParticules').filter(b => blanc(b.COULEUR)).map(b => b.sprite))];
+                if (!neiges.length) return 'Je ne vois pas de particules blanches.';
+                if (!neiges.some(s => de('Position', s).some(b => ecrit(b.Y, y => y >= 5)))) return 'Les flocons partent de trop bas.';
+                if (!neiges.some(s => de('Jet', s).some(b => ecrit(b.G, g => g < 0) || ecrit(b.Y, y => y < 0)))) return 'Les flocons doivent descendre.';
+                if (!neiges.some(s => de('Jet', s).some(b => b.MELANGE === 'normal'))) return 'La neige ne fait pas de lumière : regarde son mélange.';
+                return p.jeu.temps >= 3 || 'Regarde tomber la neige…';
+            }},
+            atoi: {
+                indices: [
+                    'La fumée est presque de la neige à l\'envers. *Duplique* le sprite Fumée et change ses réglages.',
+                    'Place l\'émetteur à *y 6*, avec des particules blanches et petites, une gravité *négative* et assez de secondes pour atteindre le sol.',
+                    'Toute la neige sort du même point ? Mets la position *dans la boucle*, avec un nombre aléatoire pour x et pour z.'
+                ],
+                solution: [{sprite: 'Fumée2', dupliquer: 'Fumée', scripts: {fumee: [drapeau(), forme('vide'), trois('Jet', {X: 0, Y: -1, Z: 0, A: 40, G: -0.3, MELANGE: 'normal'}),
+                    toujours(place(hasard(-5, 5), 6, hasard(-5, 3)), lancer(2, '#ffffff', 0.12, 0.8, 5))]}}]
+            }
         }
     ],
     defis: [
-        'Fais de la neige : un émetteur haut dans le ciel, une gravité de -1, un mélange normal et du blanc.',
         'Ajoute une traînée à la balle de la leçon « Donner vie à une balle » : quelques particules à chaque image, sans vitesse.',
         'Un ennemi qui grogne, avec une portée de 8 mètres : on l\'entend avant de le voir.'
     ]

@@ -1,4 +1,5 @@
 import {drapeau, toujours, trois, forme, place, couleur, camera, pivoter, glisser} from '../blocs.mjs';
+import {essaye, objet, parcouru} from '../regards.mjs';
 
 const cube = (...fin) => [drapeau(), forme('cube', 1, 1, 1), couleur('#ff8a3d'), place(0, 0.5, 0), ...fin];
 const vue = [drapeau(), camera(4, 3, 6, 0, 0.5, 0)];
@@ -33,7 +34,7 @@ export default {
         {
             titre: 'Regarde ta scène',
             texte: 'Clique sur le *drapeau vert*. Dans la fenêtre du jeu, clique sur *Comprendre* et montre les *axes* : rouge pour x, vert pour y, bleu pour z. Essaie aussi la *caméra libre*.',
-            jouer: {pygame: true, but: 'Lance ta scène en 3D', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Lance ta scène et montre les axes', quand: p => essaye(p, 'Axes') || 'La scène roule. Ouvre « Comprendre », puis « Axes ».'}
         },
         {
             titre: 'Une rotation',
@@ -44,14 +45,16 @@ export default {
         },
         {
             titre: 'Local ou monde ?',
-            texte: 'Ajoute un déplacement de *-0.05* en z, dans le repère *local*. L\'avant d\'un objet est du côté des z négatifs. Avant de lancer, devine : va-t-il en ligne droite ?',
+            texte: 'Ajoute un déplacement de *-0.05* en z, dans le repère *local*. L\'avant d\'un objet est du côté des z négatifs.',
             sprite: 'Cube',
             scripts: {cube: cube(toujours(pivoter('y', 2), glisser(0, 0, -0.05)))}
         },
         {
             titre: 'Vérifie ta prédiction',
             texte: 'Lance le jeu. Remplace ensuite *local* par *monde* dans le déplacement et relance pour comparer.',
-            jouer: {pygame: true, but: 'Lance la scène', quand: p => p.pygame},
+            devine: {question: 'Il tourne et il avance, en local. Où ira le cube ?', choix: ['Tout droit', 'En cercle', 'Nulle part'], bon: 1,
+                surprise: 'Le repère local tourne avec lui : « devant » change à chaque image.'},
+            jouer: {pygame: true, but: 'Lance la scène', quand: (p, m) => parcouru(m, 'cube', objet(p, 'Cube').position) > 1.5 || 'Suis le cube des yeux…'},
             pourquoi: 'Le repère local tourne avec l\'objet : « devant » change à chaque image, donc le cube fait un cercle. Le repère du monde ne bouge jamais : le cube file tout droit, même en tournant. Une auto conduit en local, un ascenseur bouge dans le monde.'
         },
         {
@@ -60,11 +63,31 @@ export default {
             sprite: 'Caméra',
             scripts: {camera: [...vue, trois('Champ', {D: 40})]},
             pourquoi: 'Un petit angle aplatit la scène, comme un téléobjectif. Un grand angle, 90 degrés et plus, étire les bords et donne une impression de vitesse. Les jeux de course l\'agrandissent quand on accélère.'
+        },
+        {
+            titre: 'À toi : en orbite',
+            texte: 'Fais tourner le cube *autour de l\'origine*, à *3 mètres* de distance. Il doit faire tout le tour. Il y a au moins trois façons d\'y arriver, et aucune n\'est montrée ici.',
+            jouer: {pygame: true, but: 'Un cercle de 3 mètres autour de l\'origine', quand: (p, m) => {
+                const [x, , z] = objet(p, 'Cube').position, rayon = Math.hypot(x, z);
+                if (Math.abs(rayon - 3) > 0.35) {
+                    m.tour = null;
+                    return p.jeu.temps > 1 ? `Il est à ${rayon.toFixed(0)} m de l\'origine. Il doit rester à 3 m.` : 'Suis le cube des yeux…';
+                }
+                m.tour = (m.tour || new Set()).add(Math.floor((Math.atan2(z, x) + Math.PI) / Math.PI * 6));
+                return m.tour.size >= 11 || 'Bonne distance ! Il doit faire tout le tour.';
+            }},
+            atoi: {
+                indices: [
+                    'Ton cube fait déjà un cercle, mais petit, et pas autour de l\'origine. Commence par le placer à *3 mètres* d\'elle, sur l\'axe x.',
+                    'À chaque image, il tourne de 2 degrés : un tour prend 180 images. Le tour d\'un cercle mesure 2 × 3.14 × 3 = 18.85 m. De combien doit-il avancer par image ?',
+                    'Autre chemin, avec la trigonométrie : une variable *angle* qui augmente, x = 3 × cos(angle) et z = 3 × sin(angle).'
+                ],
+                solution: [{sprite: 'Cube', scripts: {cube: [drapeau(), forme('cube', 1, 1, 1), couleur('#ff8a3d'), place(3, 0.5, 0), toujours(pivoter('y', 2), glisser(0, 0, -0.105))]}}]
+            }
         }
     ],
     defis: [
         'Place la caméra juste au-dessus du cube, à y 10. Ton jeu 3D devient un jeu vu d\'en haut.',
-        'Fais un cercle avec la trigonométrie : une variable angle qui augmente, x = 3 × cos(angle), z = 3 × sin(angle).',
         'Construis une table avec un sprite et quatre clones pour les pattes. Fais d\'abord un croquis avec les trois nombres de chaque pièce.'
     ]
 };

@@ -17,7 +17,8 @@ const sansEtoiles = t => t.replace(/\*/g, '');
 
 const CLE = 'marquis-tutoriels';
 const progres = () => {
-    try { return {finies: [], encours: {}, ...JSON.parse(localStorage.getItem(CLE))}; } catch (e) { return {finies: [], encours: {}}; }
+    const vide = {finies: [], encours: {}, vues: [], defis: [], reussies: {}};
+    try { return {...vide, ...JSON.parse(localStorage.getItem(CLE))}; } catch (e) { return vide; }
 };
 const garder = faire => {
     const p = progres();
@@ -62,9 +63,10 @@ const montrerChoix = () => {
         const grille = el('div', {classe: 'tuto-lecons'});
         for (const l of par.lecons) {
             const finie = p.finies.includes(l.id), etape = p.encours[l.id];
+            const dit = finie ? p.defis.includes(l.id) ? '★ Terminé, défi réussi' : '✓ Terminé' : p.vues.includes(l.id) ? 'Vue, pas encore réussie' : `Environ ${l.minutes} minutes`;
             const carte = bouton('', () => { choix.close(); commencer(toutes.find(t => t.id === l.id)); }, 'tuto-carte');
             carte.append(el('img', {src: ici(`images/${l.id}.svg`), alt: ''}), el('span', {classe: 'nom'}, l.titre), el('span', {classe: 'texte'}, l.texte),
-                el('span', {classe: `etat${finie && !etape ? ' fait' : ''}`}, etape ? `Rendu à l'étape ${etape + 1}` : finie ? '✓ Terminé' : `Environ ${l.minutes} minutes`));
+                el('span', {classe: `etat${finie && !etape ? ' fait' : ''}`}, etape ? `Rendu à l'étape ${etape + 1}` : dit));
             grille.append(carte);
         }
         choix.append(el('section', {}, el('h3', {}, par.titre), el('p', {}, par.pour), grille));
@@ -117,6 +119,12 @@ const commencer = async infos => {
     return lecon;
 };
 
+// Le texte écrit dans le premier bloc Python ou shader d'un script.
+const codeDe = script => {
+    const code = JSON.stringify(script).match(/"CODE":("(?:[^"\\]|\\.)*")/);
+    return code && JSON.parse(code[1]);
+};
+
 class Lecon {
     constructor (infos, contenu) {
         this.infos = infos;
@@ -124,6 +132,8 @@ class Lecon {
         this.defis = contenu.defis || [];
         this.n = 0;
         this.reussies = new Set();
+        this.reponses = {}; // les prédictions
+        this.indices = {}; // combien sont ouverts, par étape
         this.fournis = scriptsFournis(outils.vm); // déjà dans le départ : on n'y touche pas
         const {vm} = outils;
         this.panneau = el('section', {classe: `tuto tuto-panneau tuto-${infos.parcours.id}`});
@@ -138,13 +148,74 @@ class Lecon {
             [vm.runtime, 'PROJECT_LOADED', () => { this.perdue = true; this.fermer(); }]
         ];
         for (const [o, nom, f] of this.ecoutes) o.on(nom, f);
-        this.surPygame = () => { this.pygame = true; };
+        this.surPygame = () => {
+            Object.assign(this, {pygame: true, partie: null, arret: '', memoire: {}, manque: this.etapeIncomplete()});
+        };
         this.surTaille = () => this.placer();
+        // En 2D, le but est regardé à chaque image du jeu : un saut passe vite.
+        this.surImage = () => {
+            const e = this.etapes[this.n];
+            if (e && e.jouer && !e.jouer.pygame) this.verifier();
+        };
+        vm.runtime.on('AFTER_EXECUTE', this.surImage);
+        // En pygame, la page du jeu raconte la partie (web/jeu.html, « observer »).
+        this.surMessage = ({source, data}) => {
+            if (!data || !data.quoi || source === window || source !== this.cadreDuJeu()) return;
+            if (data.quoi === 'charge') source.postMessage({quoi: 'observer'}, '*');
+            if (data.quoi === 'temoin') this.partie = {image: this.partie && this.partie.image, ...data.valeur};
+            if (data.quoi === 'erreur') this.arret = String(data.valeur);
+            if (data.quoi === 'temoin' || data.quoi === 'erreur') this.verifier();
+        };
+        addEventListener('message', this.surMessage);
         addEventListener('marquis-jouer', this.surPygame);
         addEventListener('resize', this.surTaille);
         this.scene = window.ReduxStore.getState().scratchGui.stageSize.stageSize;
         this.placer();
-        this.horloge = setInterval(() => this.verifier(), 250);
+        this.horloge = setInterval(() => {
+            const e = this.etapes[this.n];
+            this.accompagner();
+            if (!e || !e.jouer || e.jouer.pygame) this.verifier();
+        }, 250);
+    }
+
+    // --- le jeu en pygame et l'éditeur de code s'ouvrent par-dessus tout. Le
+    // panneau entre alors dans leur fenêtre, pour rester à côté et utilisable.
+    fenetre () { return [...document.querySelectorAll('dialog[open]')].find(d => !d.classList.contains('tuto') && d.querySelector('iframe')); }
+
+    cadreDuJeu () {
+        const f = this.fenetre(), cadre = f && f.querySelector('iframe');
+        return cadre && cadre.title === 'Jeu en pygame' ? cadre.contentWindow : null;
+    }
+
+    // Jamais l'éditeur de code : ce qui y est écrit serait perdu.
+    fermerLeJeu () {
+        if (!this.cadreDuJeu()) return;
+        const f = this.fenetre();
+        document.body.append(this.panneau, this.poignee);
+        f.close();
+    }
+
+    accompagner () {
+        const f = this.ferme ? null : this.fenetre(), maison = f || document.body;
+        if (this.hote && this.hote !== f) this.hote.classList.remove('tuto-a-cote');
+        this.hote = f;
+        if (f) f.classList.toggle('tuto-a-cote', !this.reduite);
+        if (this.panneau.parentNode === maison) return;
+        maison.append(this.panneau, this.poignee);
+        if (f) f.addEventListener('close', () => setTimeout(() => { if (!this.ferme) this.accompagner(); }), {once: true});
+    }
+
+    // La première étape d'avant dont les blocs manquent, ou -1.
+    etapeIncomplete () {
+        const voulus = new Map(), p = lire(outils.vm);
+        this.etapes.slice(0, this.n).forEach((e, i) => {
+            for (const [id, script] of Object.entries(e.scripts || {})) voulus.set(`${e.sprite}/${id}`, {e, i, script});
+        });
+        const rates = [...voulus.values()].filter(({e, script}) => {
+            const cible = p.cible(e.sprite);
+            return !cible || ecartScript(cible.blocks._blocks, script, e.code);
+        }).map(v => v.i);
+        return rates.length ? Math.min(...rates) : -1;
     }
 
     // Les scripts de la leçon tels qu'ils doivent être avant l'étape n.
@@ -156,7 +227,9 @@ class Lecon {
 
     async preparer (debut) {
         const {vm} = outils;
+        this.fermerLeJeu(); // celui de la leçon d'avant
         for (let i = 0; i < debut; i++) await this.faire(i);
+        if (debut) this.reussies = new Set(progres().reussies[this.infos.id] || this.etapes.slice(0, debut).map((_, i) => i));
         const premiere = this.etapes.slice(debut).find(e => e.sprite) || this.etapes.find(e => e.sprite);
         if (premiere) {
             vm.setEditingTarget(vm.runtime.getTargetForStage().id); // rafraîchit tout, même avec un seul sprite
@@ -186,6 +259,7 @@ class Lecon {
         this.panneau.hidden = true;
         this.poignee.hidden = false;
         this.placer();
+        this.accompagner();
         this.languette.focus();
     }
 
@@ -194,6 +268,7 @@ class Lecon {
         this.panneau.hidden = false;
         this.poignee.hidden = true;
         this.placer();
+        this.accompagner();
     }
 
     fermer () {
@@ -203,6 +278,9 @@ class Lecon {
         this.taire();
         for (const [o, nom, f] of this.ecoutes) o.off(nom, f);
         removeEventListener('marquis-jouer', this.surPygame);
+        removeEventListener('message', this.surMessage);
+        outils.vm.runtime.off('AFTER_EXECUTE', this.surImage);
+        if (this.hote) this.hote.classList.remove('tuto-a-cote');
         if (this.bravo) this.bravo.remove();
         this.panneau.remove();
         this.poignee.remove();
@@ -213,20 +291,37 @@ class Lecon {
 
     aller (n) {
         this.taire();
+        if (n !== this.n) this.fermerLeJeu(); // la suite se passe dans l'éditeur
         this.n = n;
         this.drapeau = this.pygame = false;
+        this.partie = null;
+        this.arret = '';
         this.memoire = {};
+        this.garde = {}; // comme memoire, mais d'une partie à l'autre
         this.dernier = null;
         if (this.bravo) this.bravo.remove();
         garder(p => {
             if (n >= this.etapes.length) {
-                delete p.encours[this.infos.id];
-                if (!p.finies.includes(this.infos.id)) p.finies.push(this.infos.id);
-            } else if (n) p.encours[this.infos.id] = n;
-            else delete p.encours[this.infos.id];
+                const {id} = this.infos, noter = liste => { if (!liste.includes(id)) liste.push(id); };
+                delete p.encours[id];
+                delete p.reussies[id];
+                noter(this.passees().length ? p.vues : p.finies);
+                if (this.trouve) noter(p.defis);
+            } else if (n) {
+                p.encours[this.infos.id] = n;
+                p.reussies[this.infos.id] = [...this.reussies];
+            } else delete p.encours[this.infos.id];
         });
         this.montrer();
         this.verifier();
+    }
+
+    // Les étapes à réussir qui ne le sont pas. « À toi » est un plus.
+    passees () {
+        return this.etapes.map((e, i) => i).filter(i => {
+            const e = this.etapes[i];
+            return (e.scripts || e.jouer || e.verifier) && !e.atoi && !this.reussies.has(i);
+        });
     }
 
     montrer () {
@@ -236,7 +331,7 @@ class Lecon {
             el('p', {}, fin ? infos.titre : `${infos.titre}, étape ${n + 1} sur ${etapes.length}`),
             el('div', {classe: 'tuto-barre'}, ...etapes.map((_, i) => el('i', {classe: i === n ? 'ici' : i < n ? 'fait' : ''}))));
         const corps = el('div', {classe: 'tuto-corps'}), pied = el('div', {classe: 'tuto-pied'});
-        const titre = el('h2', {tabIndex: -1}, fin ? 'Bravo, c\'est ton jeu !' : e.titre);
+        const titre = el('h2', {tabIndex: -1}, fin ? this.passees().length ? 'Tu as tout vu' : 'Bravo, c\'est ton jeu !' : e.titre);
         corps.append(titre);
         if (fin) this.montrerFin(corps, pied);
         else this.montrerEtape(e, corps, pied);
@@ -247,6 +342,7 @@ class Lecon {
 
     montrerEtape (e, corps, pied) {
         corps.append(el('p', {}, ...riche(e.texte)));
+        if (e.devine) corps.append(this.prediction(e.devine));
         this.image(e, corps);
         this.etat = el('div', {classe: 'tuto-etat'});
         this.etat.setAttribute('role', 'status');
@@ -264,6 +360,7 @@ class Lecon {
         }
         if (window.speechSynthesis) aides.append(bouton('Écouter', () => this.lire(e)));
         corps.append(this.etat, aides);
+        if (e.atoi) corps.append(this.aideParIndices(e.atoi));
         for (const [nom, texte] of [['Un truc', e.astuce], ['Pourquoi ça marche ?', e.pourquoi]]) {
             if (texte) corps.append(el('details', {}, el('summary', {}, nom), el('p', {}, ...riche(texte))));
         }
@@ -273,6 +370,54 @@ class Lecon {
         pied.append(avant, this.suivant);
         // Une étape à lire seulement est déjà réussie.
         if (!e.scripts && !e.jouer && !e.verifier) this.suivant.className = 'plein';
+    }
+
+    // Une question avant de jouer. Elle ne bloque rien : se tromper est utile.
+    prediction ({question, choix, bon, surprise}) {
+        const n = this.n, boite = el('div', {classe: 'tuto-devine'}), suite = el('p', {});
+        suite.setAttribute('role', 'status');
+        boite.setAttribute('role', 'group');
+        boite.setAttribute('aria-label', 'Devine avant de jouer');
+        const boutons = choix.map((c, i) => bouton(c, () => { this.reponses[n] = i; montrer(); }));
+        const montrer = () => {
+            const r = this.reponses[n], fini = this.reussies.has(n);
+            boutons.forEach((b, i) => { b.ariaPressed = String(i === r); b.disabled = fini; });
+            suite.textContent = fini ? `${r === bon ? 'Bien deviné !' : `Réponse : ${choix[bon].toLowerCase()}.`} ${surprise}` : r === undefined ? '' : 'Maintenant, joue pour vérifier.';
+        };
+        this.surPrediction = montrer;
+        boite.append(el('p', {}, el('strong', {}, 'Devine avant de jouer. '), question), el('div', {classe: 'tuto-aides'}, ...boutons), suite);
+        montrer();
+        return boite;
+    }
+
+    // Les indices s'ouvrent un à un; la solution vient en dernier.
+    aideParIndices ({indices, solution}) {
+        const n = this.n, boite = el('div', {classe: 'tuto-indices'});
+        const montrer = () => {
+            const ouverts = this.indices[n] || 0;
+            boite.replaceChildren(...indices.slice(0, ouverts).map((t, i) => el('p', {}, el('strong', {}, `Indice ${i + 1}. `), ...riche(t))));
+            if (ouverts > indices.length) {
+                boite.append(el('p', {}, el('strong', {}, 'Une solution possible. '), 'La tienne peut être différente.'));
+                for (const s of solution) {
+                    if (s.dupliquer) boite.append(el('p', {}, `Duplique le sprite « ${s.dupliquer} » avec un clic droit.`));
+                    if (s.creer) boite.append(el('p', {}, `Crée la variable « ${s.creer} »${s.locale ? ', pour ce sprite uniquement' : ''}.`));
+                    for (const script of Object.values(s.scripts || {})) {
+                        const cadre = el('div', {classe: 'tuto-image', tabIndex: 0}), code = s.montrerCode && codeDe(script);
+                        cadre.setAttribute('role', 'img');
+                        cadre.setAttribute('aria-label', `Les blocs de ${s.sprite}`);
+                        cadre.append(code ? el('pre', {}, code) : dessiner(script, new Set(), this.large - 52));
+                        boite.append(el('p', {}, `Dans « ${s.sprite} » :`), cadre);
+                    }
+                }
+                return;
+            }
+            boite.append(bouton(ouverts === indices.length ? 'Voir une solution' : ouverts ? 'Un autre indice' : 'Un indice', () => {
+                this.indices[n] = ouverts + 1;
+                montrer();
+            }));
+        };
+        montrer();
+        return boite;
     }
 
     image (e, corps) {
@@ -286,8 +431,8 @@ class Lecon {
             const cadre = el('div', {classe: 'tuto-image', tabIndex: 0});
             cadre.setAttribute('role', 'img');
             cadre.setAttribute('aria-label', 'Les blocs à assembler');
-            const code = e.montrerCode && JSON.stringify(script).match(/"CODE":("(?:[^"\\]|\\.)*")/);
-            if (code) cadre.append(el('pre', {}, JSON.parse(code[1])));
+            const code = e.montrerCode && codeDe(script);
+            if (code) cadre.append(el('pre', {}, code));
             else cadre.append(dessiner(script, avant[id] ? neufs : new Set(), this.large - 52));
             corps.append(cadre);
             // Un long script s'ouvre à l'endroit qui change.
@@ -299,7 +444,12 @@ class Lecon {
 
     montrerFin (corps, pied) {
         const rang = toutes.findIndex(l => l.id === this.infos.id), suite = toutes[rang + 1];
-        corps.append(el('p', {}, 'Tu as fini la leçon. Garde ton jeu avec Fichier, puis « Sauvegarder sur votre ordinateur », ou avec le bouton En ligne.'),
+        const passees = this.passees();
+        if (passees.length) {
+            corps.append(el('p', {}, 'Tu as passé des étapes. Réussis-les pour que la leçon soit terminée :'),
+                el('div', {classe: 'tuto-aides'}, ...passees.map(i => bouton(`${i + 1}. ${this.etapes[i].titre}`, () => this.aller(i)))));
+        }
+        corps.append(el('p', {}, 'Garde ton jeu avec Fichier, puis « Sauvegarder sur votre ordinateur », ou avec le bouton En ligne.'),
             el('h2', {}, 'Des défis pour continuer'), el('p', {}, 'Ici, pas d\'image : à toi d\'inventer.'), el('ul', {}, ...this.defis.map(d => el('li', {}, d))));
         pied.append(bouton('Précédent', () => this.aller(this.n - 1), 'discret'), suite ? bouton(`Leçon suivante : ${suite.titre}`, () => commencer(suite), 'plein') :
             bouton('Voir les tutoriels', montrerChoix, 'plein'));
@@ -334,8 +484,16 @@ class Lecon {
     juger (e) {
         const {vm} = outils, p = lire(vm);
         if (e.jouer) {
-            Object.assign(p, {drapeau: this.drapeau, pygame: this.pygame});
-            return Boolean(e.jouer.quand(p, this.memoire)) || {texte: e.jouer.but};
+            Object.assign(p, {drapeau: this.drapeau, pygame: this.pygame, jeu: this.partie, garde: this.garde});
+            if (e.jouer.pygame) {
+                if (!this.pygame) return {texte: e.jouer.but, but: true};
+                if (this.arret) return {texte: 'Le jeu s\'est arrêté. Lis le message, corrige, puis relance.'};
+                if (this.manque >= 0 && !e.atoi) return {texte: `Il manque des blocs de l'étape ${this.manque + 1}, « ${this.etapes[this.manque].titre} ».`, etape: this.manque};
+                if (!this.partie) return {texte: 'Le jeu se prépare…'};
+            }
+            // Vrai : réussi. Un texte : ce qui manque encore.
+            const r = e.jouer.quand(p, this.memoire);
+            return r === true || {texte: typeof r === 'string' ? r : e.jouer.but, but: typeof r !== 'string'};
         }
         if (e.verifier) {
             const r = e.verifier(p, this.memoire);
@@ -363,7 +521,7 @@ class Lecon {
     verifier () {
         const e = this.etapes[this.n];
         // Un bloc en train de bouger n'est pas encore une réponse.
-        if (!e || !this.etat || this.reduite && !e.jouer || window.ScratchBlocks.getMainWorkspace().isDragging()) return;
+        if (!e || !this.etat || e.jouer && this.dernier === `${this.n}oui` || this.reduite && !e.jouer || window.ScratchBlocks.getMainWorkspace().isDragging()) return;
         let r;
         try { r = this.juger(e); } catch (erreur) { console.error('Tutoriel', erreur); return; }
         if (r === null) return;
@@ -377,10 +535,15 @@ class Lecon {
         this.suivant.textContent = r === true ? this.n === this.etapes.length - 1 ? 'Terminer' : 'Suivant' : 'Passer';
         if (r === true) {
             this.reussies.add(this.n);
-            this.etat.replaceChildren(e.jouer ? 'Réussi !' : 'C\'est ça ! Tu peux continuer.');
+            // L'étoile est pour qui a trouvé sans ouvrir la solution.
+            const vue = e.atoi && this.indices[this.n] > e.atoi.indices.length;
+            if (e.atoi && !vue) this.trouve = true;
+            this.etat.replaceChildren(vue ? 'Réussi ! Efface la solution et refais-la à ta façon : c\'est là qu\'on apprend.' : e.atoi ? '★ Défi réussi, et sans recette !' : e.jouer ? 'Réussi !' : 'C\'est ça ! Tu peux continuer.');
+            if (e.devine) this.surPrediction();
             if (window.ReduxStore.getState().scratchGui.mode.isFullScreen) this.feliciter();
         } else if (r.ecart) this.etat.replaceChildren(...this.expliquer(r.ecart));
-        else this.etat.replaceChildren(e.jouer ? el('strong', {}, `But : ${r.texte.charAt(0).toLowerCase()}${r.texte.slice(1)}`) : r.texte, r.sprite ? el('div', {classe: 'tuto-manque'}, bouton('Y aller', () => choisir(outils.vm, r.sprite))) : '');
+        else if (r.etape !== undefined) this.etat.replaceChildren(r.texte, el('div', {classe: 'tuto-manque'}, bouton('Y aller', () => this.aller(r.etape))));
+        else this.etat.replaceChildren(r.but ? el('strong', {}, `But : ${r.texte.charAt(0).toLowerCase()}${r.texte.slice(1)}`) : r.texte, r.sprite ? el('div', {classe: 'tuto-manque'}, bouton('Y aller', () => choisir(outils.vm, r.sprite))) : '');
     }
 
     expliquer ({attendu, cause, voulu, pose}) {

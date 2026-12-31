@@ -1,4 +1,4 @@
-import {quandTouche, quandClic, orienter, avancer, costumeSuivant, direPendant, jouerSon} from '../blocs.mjs';
+import {quandTouche, quandClic, orienter, avancer, costumeSuivant, direPendant, jouerSon, ajouterY, attendre} from '../blocs.mjs';
 
 const marche = (touche, direction, ...plus) => [quandTouche(touche), orienter(direction), avancer(10), ...plus];
 const parle = [quandClic(), direPendant('Miaou !', 2)];
@@ -15,6 +15,8 @@ export default {
         {
             titre: 'Essaie-le !',
             texte: 'Clique sur la scène, puis appuie plusieurs fois sur la *flèche droite* de ton clavier.',
+            devine: {question: 'Si tu gardes la flèche enfoncée, que fera le chat ?', choix: ['Un seul pas', 'Plusieurs pas'], bon: 1,
+                surprise: 'Le clavier répète la touche tant que tu la tiens, et le script repart chaque fois.'},
             jouer: {sansDrapeau: true, but: 'Fais avancer le chat', quand: (p, m) => {
                 const chat = p.sprite('Chat');
                 m.depart = m.depart === undefined ? chat.x : m.depart;
@@ -56,10 +58,27 @@ export default {
                 m.x = x;
                 return m.droite && m.gauche;
             }}
+        },
+        {
+            titre: 'À toi : le saut',
+            texte: 'Cette fois, pas d\'image ! Avec la *flèche haut*, le chat saute, puis *retombe* à sa place. Essaie, regarde, corrige : c\'est comme ça qu\'on programme.',
+            jouer: {sansDrapeau: true, but: 'Fais sauter le chat', quand: (p, m) => {
+                const {y} = p.sprite('Chat');
+                m.sol = m.sol ?? y;
+                m.saut = m.saut || y > m.sol + 15;
+                return m.saut && (Math.abs(y - m.sol) < 1 || 'Il est en l\'air ! Il doit maintenant revenir à sa place.');
+            }},
+            atoi: {
+                indices: [
+                    'Il te faut un nouveau script, avec un bloc jaune, comme pour les autres flèches.',
+                    'Monter et descendre, c\'est *ajouter à y*. Un nombre avec un moins fait descendre.',
+                    'S\'il monte et descend trop vite, on ne voit rien. Place *attendre 0.2* entre les deux.'
+                ],
+                solution: [{sprite: 'Chat', scripts: {saut: [quandTouche('up arrow'), ajouterY(50), attendre(0.2), ajouterY(-50)]}}]
+            }
         }
     ],
     defis: [
-        'Fais sauter le chat avec la flèche haut : ajoute 50 à y, attends un peu, puis ajoute -50 à y.',
         'Change le nombre de pas. Avec 30, il court !',
         'Dans l\'onglet Costumes, change la couleur du chat ou dessine-lui un chapeau.'
     ]

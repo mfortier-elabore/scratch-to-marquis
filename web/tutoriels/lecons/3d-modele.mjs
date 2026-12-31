@@ -1,4 +1,5 @@
 import {drapeau, toujours, sinon, si, appuie, trois, place, corps, pivoter} from '../blocs.mjs';
+import {deuxAllures, essaye, objet, parcouru} from '../regards.mjs';
 
 const jouerAnim = NOM => trois('Animation', {NOM, COMMENT: 'en boucle', F: 0.2}), avancer = V => trois('Avancer', {V});
 const robot = (...fin) => [drapeau(), trois('Modele', {NOM: 'robot'}), place(0, 1, 0), ...fin];
@@ -29,7 +30,7 @@ export default {
         {
             titre: 'Rencontre le robot',
             texte: 'Lance le jeu. Avec la *caméra libre*, va le voir de face.',
-            jouer: {pygame: true, but: 'Regarde le robot', quand: p => p.pygame}
+            jouer: {pygame: true, but: 'Va voir le robot de face', quand: p => essaye(p, 'Caméra libre') || 'Le robot est là. Ouvre « Comprendre », puis « Caméra libre ».'}
         },
         {
             titre: 'Deux états',
@@ -46,8 +47,10 @@ export default {
         },
         {
             titre: 'Promène ton robot',
-            texte: 'Lance le jeu. Change la vitesse 2.5 et regarde ses pieds : trop vite, ils *glissent* sur le sol.',
-            jouer: {pygame: true, but: 'Fais marcher le robot', quand: p => p.pygame},
+            texte: 'Lance le jeu et fais-le marcher. Change ensuite la vitesse 2.5 pour 6, relance et regarde bien ses *pieds*.',
+            devine: {question: 'À 6 m/s avec la même animation, que feront ses pieds ?', choix: ['Ils iront plus vite', 'Ils glisseront sur le sol'], bon: 1,
+                surprise: 'L\'animation ne sait pas à quelle vitesse le corps avance. C\'est à toi de les accorder.'},
+            jouer: {pygame: true, but: 'Fais marcher le robot', quand: (p, m) => parcouru(m, 'robot', objet(p, 'Robot').position) > 3 || 'Avance avec la flèche haut.'},
             pourquoi: 'La vitesse du corps doit aller avec la longueur des pas de l\'animation. Les animateurs appellent ce défaut le « foot sliding ».'
         },
         {
@@ -55,11 +58,26 @@ export default {
             texte: '*Blockbench* est gratuit et simple, parfait pour un style en blocs. *Blender* est gratuit et fait tout. Dans Blender : *Fichier, Exporter, glTF 2.0*, avec le format *.glb*. Ensuite, dans *Vraie 3D*, clique sur *Importer un modèle 3D (.glb)*.',
             astuce: 'Dans Blender, garde les pieds du personnage à l\'origine et applique l\'échelle avec Ctrl + A avant d\'exporter. S\'il marche à reculons, tourne-le de 180 degrés autour de l\'axe vertical.',
             pourquoi: 'Vérifie la *licence* des modèles trouvés en ligne. CC0 veut dire libre pour tout, CC-BY demande de nommer l\'auteur.'
+        },
+        {
+            titre: 'À toi : il court',
+            texte: 'Quand on garde le *bouton B* enfoncé avec la flèche haut, le robot *court* : au moins une fois et demie plus vite. Sans B, il marche comme avant.',
+            jouer: {pygame: true, but: 'Marche, puis cours avec B', quand: (p, m) => {
+                const [x, , z] = objet(p, 'Robot').vitesse;
+                return deuxAllures(m, Math.hypot(x, z), 1.5, 0.5) || 'Avance avec la flèche haut.';
+            }},
+            atoi: {
+                indices: [
+                    'Au clavier, le bouton B est la touche *K*.',
+                    'C\'est un *troisième état* : repos, marche, course. Le premier « si… sinon » choisit déjà entre deux. Où peux-tu en mettre un autre ?',
+                    'Remplace *marcher vers l\'avant à 2.5* par un « si… sinon » : avec B, 5 m/s, sinon 2.5 m/s.'
+                ],
+                solution: [{sprite: 'Robot', scripts: {robot: robot(...physique, vue, toujours(sinon(appuie(1, 'haut'), [sinon(appuie(1, 'B'), [avancer(5)], [avancer(2.5)]), jouerAnim('marche')], [avancer(0), jouerAnim('repos')]), ...tourne))}}]
+            }
         }
     ],
     defis: [
         'Modélise une petite maison dans Blockbench et pose-la près du robot.',
-        'Fais-le courir : le bouton B double la vitesse. Que faudrait-il changer dans l\'animation ?',
         'Ajoute des pièces à ramasser, comme dans la leçon « Ton personnage ».'
     ]
 };

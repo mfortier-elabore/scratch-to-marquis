@@ -1,7 +1,7 @@
 // Le lien entre une leçon et l'éditeur : lire le projet, montrer les blocs en
 // images, trouver un bloc dans la palette et poser un script à la place de la
 // personne.
-import {estBloc, estPile, ecartScript, opcodesDe} from './comparer.mjs';
+import {estBloc, estPile, ecartScript, lecteur, opcodesDe} from './comparer.mjs';
 
 const SB = () => window.ScratchBlocks;
 const pause = ms => new Promise(oui => setTimeout(oui, ms));
@@ -165,9 +165,21 @@ export const lire = vm => {
             const t = trouver(nom);
             if (!t) return {};
             const bulle = t.getCustomState('Scratch.looks');
-            return {x: t.x, y: t.y, direction: t.direction, visible: t.visible, costume: t.currentCostume, bulle: bulle ? bulle.text : ''};
+            return {x: t.x, y: t.y, direction: t.direction, visible: t.visible, costume: t.currentCostume, taille: t.size, couleur: t.effects.color, bulle: bulle ? bulle.text : ''};
         },
         clones: nom => vm.runtime.targets.filter(t => !t.isOriginal && t.getName() === nom).length,
+        lesClones: nom => vm.runtime.targets.filter(t => !t.isOriginal && t.getName() === nom).map(t => ({id: t.id, x: t.x, y: t.y})),
+        // Des scripts roulent-ils encore ?
+        roule: vm.runtime.threads.some(t => !t.isMonitor && !t.updateMonitor),
+        // Les valeurs écrites dans chaque bloc de ce genre : [{sprite, X: '1', …}]
+        ecrits: opcode => vm.runtime.targets.filter(t => t.isOriginal).flatMap(t => {
+            const L = lecteur(t.blocks._blocks);
+            return L.tous().filter(b => b.opcode === opcode).map(b => {
+                const v = {sprite: t.getName()};
+                for (const nom of [...Object.keys(b.fields), ...Object.keys(b.inputs)]) v[nom] = L.valeur(b, nom);
+                return v;
+            });
+        }),
         variable: nom => (variables('').find(v => v.name === nom) || {}).value,
         existe: nom => variables('').some(v => v.name.trim().toLowerCase() === nom),
         liste: nom => (variables('list').find(v => v.name === nom) || {value: []}).value,
@@ -205,16 +217,16 @@ export const montrerCategorie = async (vm, id, opcode) => {
     setTimeout(() => racine.classList.remove('tuto-ici'), 4000);
 };
 
-const creerVariable = (nom, genre = '') => {
+const creerVariable = (nom, genre = '', locale = false) => {
     const e = SB().getMainWorkspace();
-    return e.getVariable(nom, genre) || e.createVariable(nom, genre, null, false, false);
+    return e.getVariable(nom, genre) || e.createVariable(nom, genre, null, locale, false);
 };
 
 export const scriptsFournis = vm => new Set(vm.runtime.targets.flatMap(t => Object.values(t.blocks._blocks)).filter(b => b.topLevel).map(b => b.id));
 
 // Pose un script complet. Les essais faits seulement de blocs de la leçon sont
 // remplacés; le reste est décroché et laissé à côté. Ctrl+Z annule tout.
-export const poser = async (vm, sprite, scripts, avant, code, fournis = new Set()) => {
+export const poser = async (vm, sprite, scripts, avant, code, fournis = new Set(), refaire = false) => {
     apprendre();
     const cible = await choisir(vm, sprite), e = SB().getMainWorkspace();
     if (!cible) return;
@@ -222,7 +234,7 @@ export const poser = async (vm, sprite, scripts, avant, code, fournis = new Set(
     SB().Events.setGroup(true);
     try {
         for (const [id, script] of Object.entries(scripts)) {
-            if (!ecartScript(cible.blocks._blocks, script, code)) continue;
+            if (!refaire && !ecartScript(cible.blocks._blocks, script, code)) continue;
             // Les autres scripts terminés de la leçon ne sont pas des essais.
             const autres = Object.entries(avant).filter(([i]) => i !== id).map(([, s]) => s);
             const appris = opcodesDe([script, avant[id] || []]);
@@ -269,8 +281,8 @@ export const poser = async (vm, sprite, scripts, avant, code, fournis = new Set(
     await pause(80);
 };
 
-export const creerPour = async (vm, nom) => {
-    creerVariable(nom);
+export const creerPour = async (vm, nom, locale = false) => {
+    creerVariable(nom, '', locale);
     await pause(60);
     vm.refreshWorkspace();
 };

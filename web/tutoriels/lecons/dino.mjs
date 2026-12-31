@@ -1,6 +1,7 @@
-import {drapeau, toujours, quandTouche, repeter, ajouterY, ajouterX, allerXY, si, inf, x, touche, jouerSon, stopTout, ajouter, mettre, variable, costumeSuivant, attendre} from '../blocs.mjs';
+import {drapeau, toujours, quandTouche, repeter, ajouterY, ajouterX, allerXY, si, inf, x, touche, jouerSon, stopTout, ajouter, mettre, variable, costumeSuivant, attendre, bloc, hasard} from '../blocs.mjs';
 
 const saut = [quandTouche('space'), repeter(10, ajouterY(14)), repeter(10, ajouterY(-14))];
+const auHasard = () => bloc('looks_setsizeto', {SIZE: hasard(50, 100)});
 
 export default {
     etapes: [
@@ -14,6 +15,8 @@ export default {
         {
             titre: 'Essaie ton saut',
             texte: 'Clique sur la scène et appuie sur *espace*.',
+            devine: {question: 'Où sera le dino après son saut ?', choix: ['Un peu plus haut', 'Au même endroit', 'Un peu plus bas'], bon: 1,
+                surprise: '10 fois 14 vers le haut, 10 fois 14 vers le bas : tout s\'annule.'},
             jouer: {sansDrapeau: true, but: 'Fais un saut', quand: p => p.sprite('Dino').y > 0}
         },
         {
@@ -58,6 +61,30 @@ export default {
             titre: 'Bats ton record',
             texte: 'Maintenant, ça accélère ! Jusqu\'où peux-tu aller ?',
             jouer: {but: 'Évite 5 cactus', quand: p => p.drapeau && p.variable('points') >= 5}
+        },
+        {
+            titre: 'À toi : des cactus surprises',
+            texte: 'Chaque nouveau cactus a une *taille au hasard* : parfois petit, parfois grand. Attention, il faut quand même pouvoir sauter par-dessus !',
+            jouer: {but: 'Vois passer 3 tailles de cactus', quand: p => {
+                if (!p.drapeau) return false;
+                const {garde: g} = p, {x, taille} = p.sprite('Cactus');
+                g.tailles = g.tailles || new Set();
+                if (x > g.x + 100) g.passages = (g.passages || 0) + 1;
+                g.x = x;
+                if (x < 200) g.tailles.add(Math.round(taille));
+                if (g.tailles.size > (g.passages || 0) + 2) return 'Il change de taille en avançant. Il doit choisir une seule fois, au départ.';
+                if (g.passages >= 3 && g.tailles.size === 1) return 'Ils ont tous la même taille pour l\'instant.';
+                return g.passages >= 2 && g.tailles.size >= 3;
+            }},
+            atoi: {
+                indices: [
+                    'Un bloc d\'Apparence *met la taille* à un nombre. Et tu connais le bloc vert qui choisit un nombre au hasard.',
+                    'Glisse *nombre aléatoire entre 50 et 100* dans le trou de *mettre la taille à*.',
+                    'À quel moment un nouveau cactus commence-t-il ? Juste après *aller à x : 240*. Il y en a deux dans ton script !'
+                ],
+                solution: [{sprite: 'Cactus', scripts: {cactus: [drapeau(), mettre('points', 0), mettre('vitesse', -8), allerXY(240, -102), auHasard(), toujours(ajouterX(variable('vitesse')),
+                    si(inf(x(), -230), allerXY(240, -102), auHasard(), ajouter('points', 1), ajouter('vitesse', -1)))]}}]
+            }
         }
     ],
     defis: [

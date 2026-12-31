@@ -28,6 +28,8 @@ export default {
         {
             titre: 'Essaie tes lasers',
             texte: 'Drapeau vert, flèches et *espace*.',
+            devine: {question: 'Tu tires, puis tu bouges le vaisseau. Que fait le laser ?', choix: ['Il suit le vaisseau', 'Il monte tout droit'], bon: 1,
+                surprise: 'Il va au vaisseau une seule fois, à sa naissance. Ensuite, chaque clone vit sa vie.'},
             jouer: {but: 'Tire 3 lasers', quand: (p, m) => {
                 m.max = Math.max(m.max || 0, p.clones('Laser'));
                 if (p.clones('Laser') > (m.avant || 0)) m.tirs = (m.tirs || 0) + 1;
@@ -84,6 +86,38 @@ export default {
             titre: 'Joue !',
             texte: 'Détruis des astéroïdes sans te faire toucher.',
             jouer: {but: 'Marque 5 points', quand: p => p.drapeau && p.variable('points') >= 5}
+        },
+        {
+            titre: 'À toi : chacun sa vitesse',
+            texte: 'Certains astéroïdes tombent *lentement*, d\'autres *vite*. Chacun choisit sa vitesse au hasard à sa naissance, et la garde *jusqu\'en bas*.',
+            jouer: {but: 'Fais tomber 3 astéroïdes à des vitesses différentes', quand: (p, m) => {
+                if (!p.drapeau) return false;
+                m.vus = m.vus || new Map();
+                for (const {id, y} of p.lesClones('Astéroïde')) {
+                    const v = m.vus.get(id) || {n: 0};
+                    if (v.y < 168 && v.y !== y) {
+                        const pas = v.y - y;
+                        v.n++;
+                        v.change = v.change || v.pas !== undefined && Math.abs(pas - v.pas) > 0.01;
+                        v.pas = pas;
+                    }
+                    v.y = y;
+                    m.vus.set(id, v);
+                }
+                const tous = [...m.vus.values()].filter(v => v.n >= 20);
+                if (tous.filter(v => v.change).length >= 2) return 'Leur vitesse change pendant la chute. Chacun doit garder la sienne.';
+                const longs = tous.filter(v => v.n >= 32 && !v.change), vitesses = new Set(longs.map(v => v.pas.toFixed(1)));
+                return vitesses.size >= 3 || (longs.length >= 4 && vitesses.size === 1 ? 'Ils tombent encore tous à la même vitesse.' : false);
+            }},
+            atoi: {
+                indices: [
+                    'Il faut se souvenir de la vitesse : c\'est le travail d\'une *variable*. Ensuite, elle remplace le -4 de « ajouter à y ».',
+                    'Avec une variable « pour tous les sprites », chaque nouvel astéroïde changerait la vitesse de tous les autres. Choisis *Pour ce sprite uniquement* : chaque clone a alors la sienne.',
+                    'Donne-lui sa valeur au début de la vie du clone, avant la boucle : un nombre aléatoire entre *-7* et *-2*.'
+                ],
+                solution: [{sprite: 'Astéroïde', creer: 'chute', locale: true, scripts: {vie: [quandClone(), mettre('chute', hasard(-7, -2)), allerXY(hasard(-220, 220), 170), montrer(),
+                    jusqua(inf(y(), -170), ajouterY(variable('chute')), abattu(), si(touche('Vaisseau'), ajouter('vies', -1), supprimerClone())), supprimerClone()]}}]
+            }
         }
     ],
     defis: [
