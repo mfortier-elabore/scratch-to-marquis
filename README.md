@@ -63,7 +63,7 @@ Ils sont déjà là dans l'éditeur en ligne. Dans TurboWarp : bouton des extens
 
 ## Les tutoriels
 
-Le bouton **Tutoriels** de l'éditeur ouvre vingt-deux leçons en trois parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, « Créateur de jeux », pour aller plus loin vers 11 à 13 ans, et « La vraie 3D » : repères, lumières, hiérarchie, images clés, physique, personnage, shaders et modèles `.glb`. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
+Le bouton **Tutoriels** de l'éditeur ouvre vingt-trois leçons en trois parcours : « Premiers jeux », pour débuter vers 8 à 10 ans, « Créateur de jeux », pour aller plus loin vers 11 à 13 ans, et « La vraie 3D » : repères, lumières, hiérarchie, images clés, physique, personnage, shaders, modèles `.glb` et particules. Chaque leçon part d'un projet tout dessiné et finit par un jeu qui marche. À côté des blocs, un panneau montre l'image des blocs à poser, dit lequel manque ou lequel est mal placé, et peut le montrer dans la palette, poser les blocs ou lire la consigne à voix haute. Le navigateur retient où chaque leçon est rendue.
 
 Une adresse mène droit à une leçon : `editeur/editor.html?tutoriels=pommes`. Pour en écrire une, voir `web/tutoriels/LISEZMOI.md`.
 
@@ -121,6 +121,8 @@ Les blocs de la catégorie **Vraie 3D**, séparée de « Marquis », font des je
 | Shaders | de fragments, de sommets, ou tout faits | `self.objet3d.shader("couleur = vec3(uv, 0.5);")` |
 | Physique | corps rigide, collisionneur, surface, vitesse, impulsion, force, contact | `self.objet3d.impulsion(0, 2, -5, "local")` |
 | Animation | images clés avec une courbe, animations d'un modèle | `yield from self.objet3d.animer("rotation", 0, 90, 0, 0.5, "douce")` |
+| Particules | nombre, couleur, taille, vitesse, durée; direction, cône, gravité, mélange additif ou normal | `self.objet3d.particules(20, "#ffb347", taille=0.3, vitesse=4, duree=1)` |
+| Son en 3D | portée : le volume baisse avec la distance, et le son vient du bon côté | `self.objet3d.portee_du_son = 20` |
 
 - Les distances sont en mètres, les angles en degrés, les masses en kilogrammes. x va vers la droite, y vers le haut et z vers toi. L'avant d'un objet est du côté des z négatifs.
 - **Modèles** : le bouton **Importer un modèle 3D (.glb)** accepte ce qu'exportent [Blender](https://www.blender.org) (Fichier, Exporter, glTF 2.0, format « glTF Binary ») et [Blockbench](https://www.blockbench.net). Ne pas cocher la compression. Le modèle voyage dans le `.sb3`.

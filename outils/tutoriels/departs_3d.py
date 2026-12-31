@@ -140,6 +140,9 @@ def fabriquer_3d():
            ("Joueur", "capsule", "#ff8a3d"), ("Pièce", "pièce", "#f2b51d")], ["points"], {"Pièce": ["ding"], "Joueur": ["saut"]}, caches=("Bloc", "Pièce"))
     depart("3d-fragments", [camera(0, 0.8, 4.2, 0, 0, 0), ("Planète", "boule", "#3f8fe0", [drapeau(), fond3d("#0b0e1f"), geometrie3d("boule", 3, 3, 3), toujours(tourner3d("y", 0.4, "local"))])], caches=("Caméra",))
     depart("3d-sommets", [camera(0, 4.5, 10, 0, 0, -1), ("Mer", "plan", "#2f86c9"), ("Bouée", "boule", "#ff5a3c")], ["temps"], caches=("Caméra",))
+    depart("3d-particules", [("Caméra", "caméra", "#5b6475", [drapeau(), fond3d("#0d1022"), ambiante3d("#8fa3ff", 0.5), soleil3d("#9db4ff", 0.5, -6, 10, 4), camera3d(0, 1.8, 6, 0, 1.4, 0)]),
+           ("Sol", "plan", "#3d5a45", [drapeau(), geometrie3d("plan", 40, 1, 40), couleur3d("#3d5a45"), position3d(0, 0, 0)]), ("Feu", "pivot", ""), ("Fumée", "pivot", ""), ("Étincelles", "pivot", ""),
+           ("Radio", "cube", "#e5484d")], sons={"Radio": ["musique"]}, caches=("Caméra", "Étincelles"))
     depart("3d-modele", [sol("#79b86a", 60), ("Robot", "robot", "#2f6fb5")], modeles={"robot": robot_glb()})
 
 

@@ -863,7 +863,11 @@
           {opcode: '3dAuSol', blockType: Scratch.BlockType.BOOLEAN, text: 'au sol en 3D ?'},
           titre('L\'animation'),
           {opcode: '3dAnimer', blockType: C, text: 'animer [QUOI] vers x: [X] y: [Y] z: [Z] en [S] secondes, courbe [COURBE]', arguments: {QUOI: menu('images3d'), X: n(0), Y: n(90), Z: n(0), S: n(0.5), COURBE: menu('courbes3d')}},
-          {opcode: '3dAnimation', blockType: C, text: 'jouer l\'animation [NOM] du modèle [COMMENT] fondu [F] s', arguments: {NOM: {type: Scratch.ArgumentType.STRING, defaultValue: 'marche'}, COMMENT: menu('boucles3d'), F: n(0.2)}}
+          {opcode: '3dAnimation', blockType: C, text: 'jouer l\'animation [NOM] du modèle [COMMENT] fondu [F] s', arguments: {NOM: {type: Scratch.ArgumentType.STRING, defaultValue: 'marche'}, COMMENT: menu('boucles3d'), F: n(0.2)}},
+          titre('Les particules et le son'),
+          {opcode: '3dParticules', blockType: C, text: 'lancer [N] particules [COULEUR] taille [T] m vitesse [V] m/s pendant [S] s', arguments: {N: n(20), COULEUR: coul('#ffb347'), T: n(0.3), V: n(4), S: n(1)}},
+          {opcode: '3dJet', blockType: C, text: 'jet de particules vers x: [X] y: [Y] z: [Z] ouverture [A] degrés gravité [G] m/s² mélange [MELANGE]', arguments: {X: n(0), Y: n(1), Z: n(0), A: n(40), G: n(0), MELANGE: menu('melanges3d')}},
+          {opcode: '3dSon', blockType: C, text: 'mes sons viennent d\'ici, portée [P] m', arguments: {P: n(20)}}
           ),
           titre('Piano'),
           {opcode: 'quandNote', blockType: Scratch.BlockType.EVENT, text: 'quand une note est jouée au piano', isEdgeActivated: false},
@@ -892,6 +896,7 @@
           valeurs3d: {acceptReporters: false, items: ['position x', 'position y', 'position z', 'rotation x', 'rotation y', 'rotation z', 'vitesse', 'vitesse x', 'vitesse y', 'vitesse z', 'force du choc', 'distance de l\'obstacle devant']},
           images3d: {acceptReporters: false, items: ['rotation', 'position', 'échelle']},
           courbes3d: {acceptReporters: false, items: ['douce', 'linéaire', 'accélère', 'freine', 'élastique', 'rebondit']},
+          melanges3d: {acceptReporters: false, items: ['additif', 'normal']},
           boucles3d: {acceptReporters: false, items: ['en boucle', 'une fois']},
           shaders: {acceptReporters: false, items: ['lave', 'eau', 'néon', 'hologramme', 'arc-en-ciel', 'dessin animé', 'pierre', 'aucun']},
           modes3d: {acceptReporters: false, items: ['loin', 'derrière', 'yeux']},
@@ -1092,6 +1097,6 @@
   for (const nom of ['Fond', 'Brouillard', 'Ambiante', 'Soleil', 'Lampe', 'Gravite', 'Camera', 'Champ', 'Suivre', 'Geometrie', 'Modele', 'Position',
     'Deplacer', 'Rotation', 'Tourner', 'Echelle', 'Regarder', 'CommeLui', 'Attacher', 'Detacher', 'Couleur', 'Materiau', 'Emission', 'Shader',
     'ShaderFragments', 'ShaderSommets', 'Corps', 'Collisionneur', 'Surface', 'Vitesse', 'Avancer', 'Sauter', 'Impulsion', 'Force', 'Exploser',
-    'Animer', 'Animation']) Marquis.prototype[`3d${nom}`] = () => {};
+    'Animer', 'Animation', 'Particules', 'Jet', 'Son']) Marquis.prototype[`3d${nom}`] = () => {};
   Scratch.extensions.register(new Marquis());
 })(Scratch);

@@ -368,6 +368,9 @@ touche3d = _bloc3d("Touche", "=SPRITE")
 au_sol3d = _bloc3d("AuSol")
 animer3d = _bloc3d("Animer", "=QUOI", *XYZ, "S", "=COURBE")
 animation3d = _bloc3d("Animation", "NOM", "=COMMENT", "F")
+particules3d = _bloc3d("Particules", "N", "COULEUR", "T", "V", "S")
+jet3d = _bloc3d("Jet", *XYZ, "A", "G", "=MELANGE")
+son3d = _bloc3d("Son", "P")
 
 
 def python(code): return B("marquis_python", CODE=code)

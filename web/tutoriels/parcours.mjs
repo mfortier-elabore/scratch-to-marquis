@@ -42,7 +42,8 @@ export const parcours = [
             {id: '3d-personnage', titre: 'Ton personnage', texte: 'Marcher, sauter et ramasser des pièces, avec une caméra qui suit.', minutes: 30},
             {id: '3d-fragments', titre: 'Ton premier shader', texte: 'Un petit programme qui choisit la couleur de chaque point.', minutes: 30},
             {id: '3d-sommets', titre: 'Faire des vagues', texte: 'Le shader de sommets déforme la mer, avec un sinus.', minutes: 25},
-            {id: '3d-modele', titre: 'Un modèle animé', texte: 'Fais marcher un robot .glb, puis amène le tien de Blender.', minutes: 25}
+            {id: '3d-modele', titre: 'Un modèle animé', texte: 'Fais marcher un robot .glb, puis amène le tien de Blender.', minutes: 25},
+            {id: '3d-particules', titre: 'Feu de camp', texte: 'Des flammes, de la fumée, des étincelles, et un son qui tourne autour de toi.', minutes: 25}
         ]
     }
 ];
